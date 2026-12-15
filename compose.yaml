@@ -1,0 +1,28 @@
+name: symfony-pilote
+
+services:
+  db:
+    image: mysql:8.4.13
+    # Réglages réduits : le PC de développement a 8 Go de RAM.
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --performance-schema=OFF
+      - --max-connections=30
+    mem_limit: 512m
+    # Mots de passe créés par : php bin/preparer-env.php (fichier jamais versionné)
+    env_file: .env.docker.local
+    ports:
+      # 3307 : XAMPP utilise 3306. Accessible depuis ce PC uniquement.
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+volumes:
+  db_data:
