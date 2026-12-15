@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé le 2026-12-15. L'ajout du paquet `symfony/rate-limiter` attend l'accord de la cliente.
+Accepté par la cliente le 2026-12-15, y compris l'ajout du paquet `symfony/rate-limiter`.
 
 ## 2. Contexte
 
@@ -78,7 +78,7 @@ Ordre obligatoire. Chaque tâche écrit ses tests et se termine avec `php bin/ph
 | 1b | database-engineer | `src/Entity/{User,AccessToken,Task}.php`, `src/Repository/{User,AccessToken,Task}Repository.php`, `migrations/Version*.php` | Base de 9, 11, 13, 19 | SQL de la migration relu ; `doctrine:schema:validate --env=test` réussit |
 | 1c | qa-engineer | `tests/Functional/TaskRepositoryTest.php` | Base de 9, 11, 13, 19 | Recherche par propriétaire, filtre et pagination testés sur MySQL |
 | 2 | backend-developer | `src/EventListener/ApiExceptionListener.php`, `src/Http/ProblemResponse.php`, `src/Controller/RegisterController.php`, `src/Dto/RegisterInput.php`, `src/Service/UserRegistrar.php`, `tests/Functional/{ApiTestCase,RegisterTest,ApiErrorTest}.php` | 1, 2, 3 | Plusieurs champs faux donnent plusieurs violations ; le doublon est géré par l'index unique ; aucune trace dans les erreurs |
-| 3 | backend-developer, **après accord sur le paquet** | `composer.json`, `composer.lock`, `symfony.lock`, `config/packages/security.yaml`, `config/routes.yaml`, `src/Security/{AccessTokenHandler,LoginSuccessHandler,AuthenticationFailureResponder}.php`, `tests/Functional/LoginTest.php` | 4, 5, 6 | 401 identiques pour compte inconnu et mauvais mot de passe ; jeton expiré refusé ; 6e essai après 5 échecs = 429 ; seul le hachage est en base |
+| 3 | backend-developer | `composer.json`, `composer.lock`, `symfony.lock`, `config/packages/security.yaml`, `config/routes.yaml`, `src/Security/{AccessTokenHandler,LoginSuccessHandler,AuthenticationFailureResponder}.php`, `tests/Functional/LoginTest.php` | 4, 5, 6 | 401 identiques pour compte inconnu et mauvais mot de passe ; jeton expiré refusé ; 6e essai après 5 échecs = 429 ; seul le hachage est en base |
 | 4 | backend-developer | `src/Controller/TaskReadController.php`, `src/Dto/{TaskView,TaskListQuery}.php`, `tests/Functional/TaskReadTest.php` | 6, 9 à 13, 19 à 22 | Liste, filtre, pages et consultation conformes ; les deux 404 ont le même corps |
 | 5 | backend-developer | `src/Controller/TaskWriteController.php`, `src/Dto/TaskInput.php`, `src/Service/{TaskInputReader,TaskManager}.php`, `tests/Functional/TaskWriteTest.php` | 6 à 8, 14 à 18 | Création, modification partielle et suppression conformes ; tâche relue inchangée après chaque refus |
 | 6 | qa-engineer | `tests/Functional/TaskJourneyTest.php` | 1 à 22 | Parcours complet à deux utilisateurs ; tableau CA vers test rendu, sans critère oublié |
