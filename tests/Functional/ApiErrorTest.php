@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional;
+
+use App\EventListener\ApiExceptionListener;
+use Psr\Log\AbstractLogger;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
+/**
+ * Format des erreurs de /api : problem+json, sans trace ni classe PHP.
+ */
+final class ApiErrorTest extends ApiTestCase
+{
+    private function assertCleanProblem(int $status): string
+    {
+        $response = $this->client->getResponse();
+        self::assertSame($status, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->headers->get('Content-Type'));
+        $data = $this->responseData();
+        $content = json_encode($data, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR);
+        foreach (['type', 'title', 'status', 'detail'] as $key) {
+            self::assertArrayHasKey($key, $data);
+        }
+        self::assertSame($status, $data['status']);
+        foreach (['trace', 'exception', 'class', '\\', '.php', 'Symfony', 'Doctrine'] as $forbidden) {
+            self::assertStringNotContainsString($forbidden, $content);
+        }
+
+        return $content;
+    }
+
+    public function testUnknownApiRouteGivesProblemJson404WhateverTheAcceptHeader(): void
+    {
+        foreach (['application/json', 'text/html', '*/*'] as $accept) {
+            $this->jsonRequest('GET', '/api/inconnu', null, null, ['HTTP_ACCEPT' => $accept]);
+            $this->assertCleanProblem(404);
+        }
+    }
+
+    public function testWrongMethodGives405WithAllowHeader(): void
+    {
+        $this->jsonRequest('GET', '/api/register');
+
+        $this->assertCleanProblem(405);
+        self::assertResponseHasHeader('Allow');
+    }
+
+    public function testRoutesOutsideApiAreNotHandledByTheListener(): void
+    {
+        $this->client->request('GET', '/hors-api');
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertNotSame('application/problem+json', $this->client->getResponse()->headers->get('Content-Type'));
+    }
+
+    public function testUnexpectedErrorGives500WithoutLeakAndIsReal(): void
+    {
+        $this->client->disableReboot();
+        $secret = 'SECRET-INTERNE-42';
+        static::getContainer()->get('event_dispatcher')->addListener(
+            KernelEvents::REQUEST,
+            static function () use ($secret): never {
+                throw new \RuntimeException($secret);
+            },
+            1000,
+        );
+
+        $this->jsonRequest('POST', '/api/register', ['email' => 'a@example.test', 'password' => 'mot-de-passe-solide']);
+
+        $content = $this->assertCleanProblem(500);
+        self::assertStringNotContainsString($secret, $content);
+    }
+
+    public function testInternalErrorIsLogged(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<array{mixed, string|\Stringable, array<mixed>}> */
+            public array $records = [];
+
+            public function log(mixed $level, string|\Stringable $message, array $context = []): void
+            {
+                $this->records[] = [$level, $message, $context];
+            }
+        };
+        $error = new \RuntimeException('détail interne');
+        $event = new ExceptionEvent(static::bootKernel(), Request::create('/api/tasks'), HttpKernelInterface::MAIN_REQUEST, $error);
+
+        (new ApiExceptionListener($logger))($event);
+
+        self::assertSame(500, $event->getResponse()?->getStatusCode());
+        self::assertCount(1, $logger->records);
+        self::assertSame('error', $logger->records[0][0]);
+        self::assertSame($error, $logger->records[0][2]['exception']);
+        self::assertStringNotContainsString('détail interne', (string) $event->getResponse()->getContent());
+    }
+
+    public function testSecurityExceptionsAreLeftToTheFirewall(): void
+    {
+        $logger = new class extends AbstractLogger {
+            public function log(mixed $level, string|\Stringable $message, array $context = []): void
+            {
+            }
+        };
+        $event = new ExceptionEvent(static::bootKernel(), Request::create('/api/tasks'), HttpKernelInterface::MAIN_REQUEST, new AccessDeniedException());
+
+        (new ApiExceptionListener($logger))($event);
+
+        self::assertNull($event->getResponse());
+    }
+
+    public function testHeadersOfHttpExceptionsAreKept(): void
+    {
+        $logger = new class extends AbstractLogger {
+            public function log(mixed $level, string|\Stringable $message, array $context = []): void
+            {
+            }
+        };
+        $event = new ExceptionEvent(static::bootKernel(), Request::create('/api/login'), HttpKernelInterface::MAIN_REQUEST, new TooManyRequestsHttpException(30));
+
+        (new ApiExceptionListener($logger))($event);
+
+        self::assertSame(429, $event->getResponse()?->getStatusCode());
+        self::assertSame('30', $event->getResponse()->headers->get('Retry-After'));
+    }
+}
