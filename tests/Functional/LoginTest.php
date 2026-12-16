@@ -147,10 +147,10 @@ final class LoginTest extends ApiTestCase
     {
         $token = $this->createUserAndToken(self::EMAIL, self::PASSWORD);
 
-        $this->jsonRequest('GET', '/api/inexistant', null, $token);
-        self::assertResponseStatusCodeSame(404);
+        $this->jsonRequest('GET', '/api/tasks', null, $token);
+        self::assertResponseStatusCodeSame(200);
 
-        $this->jsonRequest('GET', '/api/inexistant');
+        $this->jsonRequest('GET', '/api/tasks');
         $this->assertProblem(401);
         self::assertSame('Bearer', $this->client->getResponse()->headers->get('WWW-Authenticate'));
     }
@@ -160,8 +160,8 @@ final class LoginTest extends ApiTestCase
         $token = $this->createUserAndToken(self::EMAIL, self::PASSWORD);
 
         for ($i = 0; $i < 8; ++$i) {
-            $this->jsonRequest('GET', '/api/inexistant', null, $token);
-            self::assertResponseStatusCodeSame(404);
+            $this->jsonRequest('GET', '/api/tasks', null, $token);
+            self::assertResponseStatusCodeSame(200);
         }
     }
 
@@ -170,7 +170,7 @@ final class LoginTest extends ApiTestCase
         $token = $this->createUserAndToken(self::EMAIL, self::PASSWORD);
         $this->connection()->executeStatement('UPDATE access_token SET expires_at = :past', ['past' => time() - 1]);
 
-        $this->jsonRequest('GET', '/api/inexistant');
+        $this->jsonRequest('GET', '/api/tasks');
         $reference = $this->fingerprint();
         self::assertSame(401, $this->client->getResponse()->getStatusCode());
 
@@ -181,7 +181,7 @@ final class LoginTest extends ApiTestCase
             'vide' => '',
         ];
         foreach ($cases as $label => $candidate) {
-            $this->jsonRequest('GET', '/api/inexistant', null, null, ['HTTP_AUTHORIZATION' => 'Bearer '.$candidate]);
+            $this->jsonRequest('GET', '/api/tasks', null, null, ['HTTP_AUTHORIZATION' => 'Bearer '.$candidate]);
             $this->assertProblem(401);
             self::assertSame($reference, $this->fingerprint(), $label);
         }

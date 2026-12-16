@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Dto\RegisterInput;
 use App\Exception\EmailAlreadyUsedException;
+use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Service\UserRegistrar;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -19,24 +20,16 @@ final readonly class RegisterController
     public function __construct(
         private ValidatorInterface $validator,
         private UserRegistrar $registrar,
+        private JsonBodyReader $body,
     ) {
     }
 
     #[Route('/api/register', name: 'api_register', methods: ['POST'])]
     public function __invoke(Request $request): Response
     {
-        if ('json' !== $request->getContentTypeFormat()) {
-            return new ProblemResponse(415);
-        }
-
-        // Décodage manuel : un corps non objet (liste, chaîne, nombre) donne 400, jamais 500.
-        try {
-            $data = json_decode($request->getContent(), false, 16, \JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
-            return new ProblemResponse(400);
-        }
-        if (!$data instanceof \stdClass) {
-            return new ProblemResponse(400, 'Le corps de la requête doit être un objet JSON.');
+        $data = $this->body->read($request);
+        if ($data instanceof ProblemResponse) {
+            return $data;
         }
 
         $input = new RegisterInput($data->email ?? null, $data->password ?? null);
