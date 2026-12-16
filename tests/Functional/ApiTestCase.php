@@ -22,6 +22,24 @@ abstract class ApiTestCase extends WebTestCase
         $this->connection()->executeStatement('DELETE FROM app_user WHERE id > 0');
     }
 
+    /** Crée un compte directement en base et renvoie un jeton valide obtenu par la vraie connexion. */
+    protected function createUserAndToken(string $email = 'alice@example.test', string $password = 'mot-de-passe-solide'): string
+    {
+        $container = static::getContainer();
+        $hasher = $container->get(\Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface::class);
+        $user = new \App\Entity\User($email, '');
+        $user->setPassword($hasher->hashPassword($user, $password));
+        $em = $container->get(\Doctrine\ORM\EntityManagerInterface::class);
+        $em->persist($user);
+        $em->flush();
+
+        $this->jsonRequest('POST', '/api/login', ['email' => $email, 'password' => $password]);
+        $token = $this->responseData()['token'];
+        self::assertIsString($token);
+
+        return $token;
+    }
+
     protected function connection(): Connection
     {
         return static::getContainer()->get(Connection::class);

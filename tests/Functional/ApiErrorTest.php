@@ -38,8 +38,9 @@ final class ApiErrorTest extends ApiTestCase
 
     public function testUnknownApiRouteGivesProblemJson404WhateverTheAcceptHeader(): void
     {
+        $token = $this->createUserAndToken();
         foreach (['application/json', 'text/html', '*/*'] as $accept) {
-            $this->jsonRequest('GET', '/api/inconnu', null, null, ['HTTP_ACCEPT' => $accept]);
+            $this->jsonRequest('GET', '/api/inconnu', null, $token, ['HTTP_ACCEPT' => $accept]);
             $this->assertCleanProblem(404);
         }
     }

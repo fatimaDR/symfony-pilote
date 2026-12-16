@@ -9,3 +9,9 @@
 
 controllers:
     resource: routing.controllers
+
+# Traitée par le pare-feu "login" (json_login) ; _format force la lecture JSON.
+api_login:
+    path: /api/login
+    methods: [POST]
+    defaults: { _format: json }
