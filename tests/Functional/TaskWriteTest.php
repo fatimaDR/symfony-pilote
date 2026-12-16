@@ -133,6 +133,10 @@ final class TaskWriteTest extends ApiTestCase
         yield 'titre null' => [['title' => null], ['title']];
         yield 'titre vide' => [['title' => ''], ['title']];
         yield 'titre espaces' => [['title' => "  \t "], ['title']];
+        yield 'titre espaces insécables' => [['title' => "\u{00a0}\u{00a0}"], ['title']];
+        yield 'titre espace de largeur nulle' => [['title' => "\u{200b}"], ['title']];
+        yield 'titre liant seul' => [['title' => "\u{200d}\u{feff}"], ['title']];
+        yield 'titre caractère de contrôle' => [['title' => "\u{0000}\u{0007}"], ['title']];
         yield 'titre trop long' => [['title' => str_repeat('a', 121)], ['title']];
         yield 'titre trop long multi-octets' => [['title' => str_repeat('é', 121)], ['title']];
         yield 'titre nombre' => [['title' => 12], ['title']];
@@ -217,6 +221,48 @@ final class TaskWriteTest extends ApiTestCase
         self::assertSame(1, $this->taskCount());
     }
 
+    public function testComposedEmojiTitleAtTheLimitIsAcceptedAndOneMoreIsRefused(): void
+    {
+        $token = $this->createUserAndToken();
+        $family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+
+        $this->jsonRequest('POST', '/api/tasks', ['title' => $family], $token);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame($family, $this->responseData()['title']);
+
+        $limit = str_repeat("\u{1F600}", 120);
+        $this->jsonRequest('POST', '/api/tasks', ['title' => $limit], $token);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame($limit, $this->responseData()['title']);
+        self::assertSame($limit, $this->row((int) $this->responseData()['id'])['title'] ?? null);
+
+        $this->jsonRequest('POST', '/api/tasks', ['title' => $limit."\u{1F600}"], $token);
+        $this->assertProblem(422);
+        self::assertSame(2, $this->taskCount());
+    }
+
+    public function testRareButValidUtf8TitlesNeverGive500(): void
+    {
+        $token = $this->createUserAndToken();
+
+        foreach (["\u{10FFFF}x", "a\u{FFFE}", "\u{20000}", "a\u{0301}", "ﷺ"] as $title) {
+            $this->jsonRequest('POST', '/api/tasks', ['title' => $title], $token);
+            self::assertContains($this->client->getResponse()->getStatusCode(), [201, 422], bin2hex($title));
+            $this->assertNotSame(500, $this->client->getResponse()->getStatusCode());
+        }
+    }
+
+    public function testInvalidUtf8InPatchBodyGives400AndChangesNothing(): void
+    {
+        $token = $this->createUserAndToken();
+        $id = $this->insertTask('alice@example.test');
+        $before = $this->row($id);
+
+        $this->jsonRequest('PATCH', '/api/tasks/'.$id, "{\"title\":\"abc\xff\xfe\"}", $token);
+
+        $this->assertProblem(400);
+        self::assertSame($before, $this->row($id));
+    }
     // ---- Modification ----
 
     public function testPatchChangesOnlyTheGivenFields(): void

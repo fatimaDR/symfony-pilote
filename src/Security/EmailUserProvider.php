@@ -25,7 +25,15 @@ final readonly class EmailUserProvider implements UserProviderInterface
 
     public function loadUserByIdentifier(string $identifier): UserInterface
     {
-        return $this->users->findOneByEmail($identifier) ?? throw new UserNotFoundException();
+        $user = $this->users->findOneByEmail($identifier) ?? throw new UserNotFoundException();
+
+        // La collation MySQL assimile é=e, ł=l, ø=o… : seul l'e-mail strictement identique est accepté,
+        // sinon des variantes contourneraient la limitation des essais (clé par e-mail).
+        if ($user->getEmail() !== mb_strtolower($identifier)) {
+            throw new UserNotFoundException();
+        }
+
+        return $user;
     }
 
     public function refreshUser(UserInterface $user): UserInterface

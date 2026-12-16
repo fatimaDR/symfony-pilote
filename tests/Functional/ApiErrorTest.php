@@ -6,6 +6,8 @@ namespace App\Tests\Functional;
 
 use App\EventListener\ApiExceptionListener;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LogLevel;
+use Symfony\Component\HttpKernel\Log\Logger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
@@ -107,7 +109,40 @@ final class ApiErrorTest extends ApiTestCase
         self::assertCount(1, $logger->records);
         self::assertSame('error', $logger->records[0][0]);
         self::assertSame($error, $logger->records[0][2]['exception']);
+        self::assertStringContainsString('{class}', (string) $logger->records[0][1]);
         self::assertStringNotContainsString('détail interne', (string) $event->getResponse()->getContent());
+    }
+
+    public function testLoggedLineWrittenBySymfonyLoggerContainsTheCauseButNotTheBody(): void
+    {
+        $stream = fopen('php://memory', 'w+');
+        self::assertIsResource($stream);
+        $logger = new Logger(LogLevel::DEBUG, $stream);
+        $error = new \RuntimeException('cause-precise-42');
+        $request = Request::create('/api/tasks', 'POST', [], [], [], [], '{"title":"CORPS-SECRET-77"}');
+        $event = new ExceptionEvent(static::bootKernel(), $request, HttpKernelInterface::MAIN_REQUEST, $error);
+
+        (new ApiExceptionListener($logger))($event);
+
+        rewind($stream);
+        $line = (string) stream_get_contents($stream);
+        self::assertStringContainsString('RuntimeException', $line);
+        self::assertStringContainsString('cause-precise-42', $line);
+        self::assertStringContainsString(basename(__FILE__).':'.$error->getLine(), $line);
+        self::assertStringNotContainsString('CORPS-SECRET-77', $line);
+        self::assertStringNotContainsString('{class}', $line);
+    }
+
+    public function testWrongMethodOnTasksGives405WithAllowHeaderWithToken(): void
+    {
+        $token = $this->createUserAndToken();
+
+        $this->jsonRequest('PUT', '/api/tasks', null, $token);
+
+        $this->assertCleanProblem(405);
+        $allow = (string) $this->client->getResponse()->headers->get('Allow');
+        self::assertStringContainsString('GET', $allow);
+        self::assertStringContainsString('POST', $allow);
     }
 
     public function testSecurityExceptionsAreLeftToTheFirewall(): void

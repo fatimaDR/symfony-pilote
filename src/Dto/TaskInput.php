@@ -20,6 +20,12 @@ final readonly class TaskInput
             new Assert\NotNull(message: 'Le titre est obligatoire.'),
             new Assert\Type(type: 'string', message: 'Le titre doit être une chaîne de caractères.'),
             new Assert\NotBlank(message: 'Le titre ne doit pas être vide.', normalizer: 'trim'),
+            // Au moins un caractère visible : ni espaces (dont insécables), ni caractères de contrôle ou de format
+            // (\u200b, \u200d seuls…), ni remplisseurs invisibles. Un emoji composé (avec \u200d) reste valide.
+            new Assert\Regex(
+                pattern: '/[^\p{Z}\p{C}\x{115F}\x{1160}\x{2800}\x{3164}\x{FFA0}\x{FE00}-\x{FE0F}]/u',
+                message: 'Le titre ne doit pas être vide.',
+            ),
             new Assert\Length(max: 120, maxMessage: 'Le titre ne doit pas dépasser 120 caractères.'),
         ])]
         public mixed $title = null,

@@ -28,6 +28,12 @@ security:
                 max_attempts: 5
                 interval: '1 minute'
 
+        # Inscription publique : sans access_token, un ancien jeton invalide ne doit pas donner 401.
+        register:
+            pattern: ^/api/register$
+            stateless: true
+            security: false
+
         # Tout le reste de /api : jeton Bearer.
         api:
             pattern: ^/api

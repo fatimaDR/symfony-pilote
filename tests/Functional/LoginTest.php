@@ -204,5 +204,30 @@ final class LoginTest extends ApiTestCase
     {
         $this->jsonRequest('POST', '/api/register', ['email' => 'bob@example.test', 'password' => self::PASSWORD]);
         self::assertResponseStatusCodeSame(201);
+
+        $this->jsonRequest('POST', '/api/login', ['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+        self::assertResponseStatusCodeSame(200);
+        self::assertIsString($this->responseData()['token']);
+    }
+
+    public function testRegisterWorksEvenWithAnOldInvalidToken(): void
+    {
+        $this->jsonRequest('POST', '/api/register', ['email' => 'carl@example.test', 'password' => self::PASSWORD], null, ['HTTP_AUTHORIZATION' => 'Bearer '.str_repeat('a', 64)]);
+
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    public function testEmailVariantsFoldedByTheDatabaseCollationAreRefusedWithoutToken(): void
+    {
+        $this->createUserAndToken('alice@example.test', self::PASSWORD);
+        $before = (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM access_token');
+
+        foreach (['alicé@example.test', 'aliće@example.test', 'alicè@example.test', 'ålice@example.test'] as $variant) {
+            $this->jsonRequest('POST', '/api/login', ['email' => $variant, 'password' => self::PASSWORD]);
+            $this->assertProblem(401);
+            self::assertStringNotContainsString('token', (string) $this->client->getResponse()->getContent());
+        }
+
+        self::assertSame($before, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM access_token'));
     }
 }

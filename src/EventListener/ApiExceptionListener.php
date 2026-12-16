@@ -11,7 +11,6 @@ use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
-use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /**
  * Rend toutes les erreurs de /api en application/problem+json, sans trace.
@@ -44,17 +43,16 @@ final readonly class ApiExceptionListener
         }
 
         if ($status >= 500) {
-            $this->logger->error('Erreur interne sur une route de l\'API.', ['exception' => $throwable]);
+            // Le logger par défaut de Symfony ignore le contexte : la cause va dans le texte.
+            // Jamais le corps de la requête.
+            $this->logger->error('Erreur interne sur une route de l\'API : {class}: {message} ({file}:{line})', [
+                'class' => $throwable::class,
+                'message' => $throwable->getMessage(),
+                'file' => $throwable->getFile(),
+                'line' => $throwable->getLine(),
+                'exception' => $throwable,
+            ]);
             $event->setResponse(new ProblemResponse(500));
-
-            return;
-        }
-
-        $failed = $this->find($throwable, ValidationFailedException::class);
-        if (422 === $status && $failed instanceof ValidationFailedException) {
-            $response = ProblemResponse::fromViolations($failed->getViolations());
-            $response->headers->add($headers);
-            $event->setResponse($response);
 
             return;
         }
