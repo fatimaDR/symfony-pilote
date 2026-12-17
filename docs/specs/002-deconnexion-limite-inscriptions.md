@@ -1,6 +1,6 @@
 # 002 - Déconnexion et limitation des inscriptions
 
-Statut : validée par la cliente le 2026-12-17, avec les hypothèses recommandées de la section 5.
+Statut : validée par la cliente le 2026-12-17, avec les hypothèses recommandées de la section 5 (questions 1 à 7).
 
 ## 1. Contexte
 
@@ -45,7 +45,7 @@ Hypothèses retenues (voir section 5) : la déconnexion ne ferme que la connexio
 
 ## 5. Questions ouvertes
 
-Tranchées par la cliente le 2026-12-17 : les recommandations sont retenues. Chaque ligne donne l'hypothèse retenue ci-dessus et la recommandation.
+Tranchées par la cliente le 2026-12-17 : les recommandations 1 à 7 sont retenues, la question 8 reste ouverte. Chaque ligne donne l'hypothèse retenue ci-dessus et la recommandation.
 
 1. **Portée de la déconnexion.** Hypothèse : seule la connexion utilisée est fermée (CA27). Autre choix : fermer toutes les connexions de l'utilisateur. Recommandation : garder l'hypothèse ; la fermeture de toutes les connexions sera une story à part si besoin.
 2. **Nombre et durée.** Hypothèse : 5 tentatives par heure. Une valeur plus basse freine mieux les abus, mais bloque plus vite les vrais visiteurs d'un même réseau (bureau, école). Recommandation : 5 par heure pour le pilote, à ajuster après observation.
