@@ -5,3 +5,9 @@ framework:
             policy: 'fixed_window'
             limit: 5
             interval: '1 hour'
+
+        # Suppression de compte : 5 tentatives par minute et par compte (clé : identifiant du compte).
+        account_deletion:
+            policy: 'fixed_window'
+            limit: 5
+            interval: '1 minute'

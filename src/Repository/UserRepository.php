@@ -23,4 +23,18 @@ class UserRepository extends ServiceEntityRepository
     {
         return $this->findOneBy(['email' => mb_strtolower($email)]);
     }
+
+    /**
+     * Supprime le compte en une seule instruction SQL : MySQL efface jetons et tâches par cascade,
+     * tout ou rien. Renvoie le nombre de lignes supprimées (0 ou 1).
+     */
+    public function deleteById(int $id): int
+    {
+        return (int) $this->createQueryBuilder('u')
+            ->delete()
+            ->where('u.id = :id')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->execute();
+    }
 }
