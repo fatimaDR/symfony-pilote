@@ -15,6 +15,7 @@
   - `GET /api/tasks/{id}` ;
   - `PATCH /api/tasks/{id}` (modification partielle) ;
   - `DELETE /api/tasks/{id}`.
+- Suppression de compte : `POST /api/account/delete` avec le mot de passe en confirmation ; 204 sans corps, le compte, ses tâches et tous ses jetons sont effacés ; mauvais mot de passe en 403 sans rien supprimer ; 5 tentatives par minute et par compte, puis 429 avec `Retry-After` ; l'e-mail peut être réutilisé aussitôt (CA37 à CA49).
 - Erreurs de `/api` au format `application/problem+json`, avec la liste des champs fautifs (`violations`) en 422 et sans trace.
 - Migration initiale : tables `app_user`, `access_token` et `task`.
 - Tests fonctionnels (PHPUnit) sur MySQL, dont un parcours complet à deux utilisateurs.
