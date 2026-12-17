@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Http\ClientIpKey;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
 use Symfony\Component\RateLimiter\Policy\Window;
@@ -276,12 +277,59 @@ final class RegisterTest extends ApiTestCase
         $cache = static::getContainer()->get('cache.rate_limiter');
         self::assertInstanceOf(AdapterInterface::class, $cache);
         $started = microtime(true) - 3601;
-        $window = new Window('registration-127.0.0.1', 3600, 5, $started);
+        $window = new Window('registration-'.$this->ipKey('127.0.0.1'), 3600, 5, $started);
         $window->add(5, $started);
         (new CacheStorage($cache))->save($window);
 
         $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
 
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    private function ipKey(string $ip): string
+    {
+        $service = static::getContainer()->get(ClientIpKey::class);
+        self::assertInstanceOf(ClientIpKey::class, $service);
+
+        return $service->for($ip);
+    }
+
+    public function testLimiterStorageNeverContainsTheClearIp(): void
+    {
+        $ip = '203.0.113.77';
+        $this->jsonRequest('POST', '/api/register', ['email' => 'alice@example.test', 'password' => self::PASSWORD], null, ['REMOTE_ADDR' => $ip]);
+        self::assertResponseStatusCodeSame(201);
+
+        $cache = static::getContainer()->get('cache.rate_limiter');
+        self::assertInstanceOf(AdapterInterface::class, $cache);
+        $window = (new CacheStorage($cache))->fetch('registration-'.$this->ipKey($ip));
+        self::assertInstanceOf(Window::class, $window, 'Le compteur est stocké sous la clé hachée.');
+        self::assertStringNotContainsString($ip, $window->getId());
+        self::assertMatchesRegularExpression('/^registration-[0-9a-f]{64}$/', $window->getId());
+
+        // Stockage réel : aucun fichier du pool (clé ou valeur) ne contient l'IP lisible.
+        $dir = (string) (new \ReflectionProperty($cache, 'directory'))->getValue($cache);
+        self::assertDirectoryExists($dir);
+        $files = 0;
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->isFile()) {
+                ++$files;
+                self::assertStringNotContainsString($ip, (string) file_get_contents($file->getPathname()), $file->getPathname());
+            }
+        }
+        self::assertGreaterThan(0, $files);
+    }
+
+    public function testTwoIpsHaveSeparateCounters(): void
+    {
+        self::assertNotSame($this->ipKey('203.0.113.1'), $this->ipKey('203.0.113.2'));
+        self::assertSame($this->ipKey('203.0.113.1'), $this->ipKey('203.0.113.1'));
+
+        $this->exhaustAttempts('203.0.113.1');
+        $this->jsonRequest('POST', '/api/register', ['email' => 'bob@example.test', 'password' => self::PASSWORD], null, ['REMOTE_ADDR' => '203.0.113.1']);
+        $this->assertBlocked();
+
+        $this->jsonRequest('POST', '/api/register', ['email' => 'bob@example.test', 'password' => self::PASSWORD], null, ['REMOTE_ADDR' => '203.0.113.2']);
         self::assertResponseStatusCodeSame(201);
     }
 }

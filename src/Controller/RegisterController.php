@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Dto\RegisterInput;
 use App\Exception\EmailAlreadyUsedException;
+use App\Http\ClientIpKey;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Service\UserRegistrar;
@@ -23,6 +24,7 @@ final readonly class RegisterController
         private UserRegistrar $registrar,
         private JsonBodyReader $body,
         private RateLimiterFactoryInterface $registrationLimiter,
+        private ClientIpKey $ipKey,
     ) {
     }
 
@@ -30,7 +32,7 @@ final readonly class RegisterController
     public function __invoke(Request $request): Response
     {
         // Avant toute lecture du corps : chaque tentative compte, et une origine bloquée n'apprend rien.
-        $limit = $this->registrationLimiter->create($request->getClientIp())->consume();
+        $limit = $this->registrationLimiter->create($this->ipKey->for($request->getClientIp()))->consume();
         if (!$limit->isAccepted()) {
             $retryAfter = max(1, $limit->getRetryAfter()->getTimestamp() - time());
 
