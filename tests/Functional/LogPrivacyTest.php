@@ -14,8 +14,6 @@ use Symfony\Component\HttpKernel\KernelEvents;
 /**
  * Journaux sans donnée personnelle (CA119, ADR 005) : après des parcours réels,
  * var/log/test.log (niveau debug) ne contient ni e-mail, ni mot de passe, ni jeton, ni titre, ni IP.
- *
- * Pas d'export dans ce test : la route GET /api/account/export n'existe pas encore (tâche 5).
  */
 final class LogPrivacyTest extends ApiTestCase
 {
@@ -78,6 +76,10 @@ final class LogPrivacyTest extends ApiTestCase
         $this->call('GET', '/api/tasks', null, $token);
         self::assertResponseStatusCodeSame(200);
         $this->call('GET', '/api/tasks');
+        self::assertResponseStatusCodeSame(401);
+        $this->call('GET', '/api/account/export', null, $token);
+        self::assertResponseStatusCodeSame(200);
+        $this->call('GET', '/api/account/export');
         self::assertResponseStatusCodeSame(401);
 
         $throw = true;

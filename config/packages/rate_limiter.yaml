@@ -11,3 +11,9 @@ framework:
             policy: 'fixed_window'
             limit: 5
             interval: '1 minute'
+
+        # Export des données : 5 demandes par heure et par compte (clé : identifiant du compte).
+        account_export:
+            policy: 'fixed_window'
+            limit: 5
+            interval: '1 hour'

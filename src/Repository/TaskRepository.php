@@ -64,4 +64,19 @@ class TaskRepository extends ServiceEntityRepository
 
         return (int) $qb->getQuery()->getSingleScalarResult();
     }
+
+    /**
+     * Toutes les tâches du propriétaire, id décroissant, sans pagination (export, CA95).
+     *
+     * @return list<Task>
+     */
+    public function findAllByOwner(User $owner): array
+    {
+        return array_values($this->createQueryBuilder('t')
+            ->where('t.owner = :owner')
+            ->setParameter('owner', $owner)
+            ->orderBy('t.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
 }
