@@ -40,7 +40,7 @@ Spécification : [002-deconnexion-limite-inscriptions.md](../specs/002-deconnexi
 - **Sans verrou** : lecture et écriture du compteur ne sont pas atomiques ; des requêtes simultanées peuvent dépasser 5. Même limite que la connexion aujourd'hui. Avant une ouverture au public : `symfony/lock`, repris automatiquement par le limiteur une fois activé.
 - **Proxy** : sans proxy de confiance, `X-Forwarded-For` est ignoré, donc on ne peut pas falsifier son origine. Mais derrière un proxy, tous les visiteurs partageraient une seule adresse, donc 5 inscriptions par heure au total. Avant un tel déploiement, définir `SYMFONY_TRUSTED_PROXIES` et `SYMFONY_TRUSTED_HEADERS`, lues nativement par Symfony 7.4, avec l'adresse exacte du proxy.
 - **Adresses** : un réseau partagé partage la limite ; un abuseur en IPv6 change facilement d'adresse. Accepté pour le pilote (section 5, question 3).
-- **Compteurs dans le cache fichier** : `cache:clear` les remet à zéro, et ils ne sont pas partagés entre plusieurs serveurs.
+- **Compteurs dans le cache fichier** : ils ne sont pas partagés entre plusieurs serveurs. `cache:clear` ne les remet pas à zéro (vérifié).
 
 **Si la cliente choisit autrement** (numéros de la section 5 de la spécification)
 
@@ -63,7 +63,7 @@ La question 8 ne change pas ce plan.
 | N° | Rôle | Fichiers | CA | Critère de fin |
 |---|---|---|---|---|
 | 1 | backend-developer | `src/Controller/LogoutController.php`, `src/Repository/AccessTokenRepository.php`, `tests/Functional/LogoutTest.php` | 23 à 29 | 204 sans corps ; l'ancien jeton donne 401 sur les tâches et sur une seconde déconnexion, réponse identique à celle d'un jeton inconnu ; l'autre jeton du même compte et celui d'un autre compte restent valables ; tâches et comptes inchangés ; reconnexion possible |
-| 2 | backend-developer | `config/packages/rate_limiter.yaml`, `src/Controller/RegisterController.php`, `tests/Functional/{ApiTestCase,RegisterTest,LoginTest,TaskJourneyTest}.php` | 30 à 36 | Après 5 tentatives mêlant 201, 400, 415 et 422, la sixième, valide, donne 429 avec `Retry-After` entre 1 et 3600 et aucun compte créé ; même corps de 429 avec des données invalides ou un e-mail existant ; autre `REMOTE_ADDR` accepté ; `X-Forwarded-For` falsifié sans effet ; connexion et tâches disponibles pendant le blocage ; inscription possible après le délai |
+| 2 | backend-developer | `config/packages/rate_limiter.yaml`, `src/Controller/RegisterController.php`, `tests/Functional/{ApiTestCase,RegisterTest,LoginTest,TaskJourneyTest}.php` | 30 à 36 | Après 5 tentatives mêlant 201, 400, 415 et 422, la sixième, valide, donne 429 avec `Retry-After` entre 1 et 3601 (arrondi à la seconde supérieure) et aucun compte créé ; même corps de 429 avec des données invalides ou un e-mail existant ; autre `REMOTE_ADDR` accepté ; `X-Forwarded-For` falsifié sans effet ; connexion et tâches disponibles pendant le blocage ; inscription possible après le délai |
 | 3 | documentation-agent | `README.md`, `CHANGELOG.md` | - | Route de déconnexion, 429 à l'inscription et limites de la section 5 décrits ; les mentions « pas de déconnexion » et « l'inscription n'est pas limitée » retirées |
 
 Après la tâche 2 : relecture par code-reviewer et security-engineer, sans écriture. Pas de tâche séparée pour database-engineer ni qa-engineer : aucun schéma ne change, et un seul rôle suffit pour le code et ses tests.
