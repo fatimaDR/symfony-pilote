@@ -42,4 +42,15 @@ class AccessTokenRepository extends ServiceEntityRepository
             ->getQuery()
             ->execute();
     }
+
+    /** Supprime le jeton de ce hachage et renvoie le nombre de lignes supprimées (0 ou 1). */
+    public function deleteByHash(string $tokenHash): int
+    {
+        return (int) $this->createQueryBuilder('t')
+            ->delete()
+            ->where('t.tokenHash = :hash')
+            ->setParameter('hash', $tokenHash)
+            ->getQuery()
+            ->execute();
+    }
 }
