@@ -6,6 +6,8 @@ Les spécifications et la décision d'architecture sont dans `docs/specs/001-ges
 
 La déconnexion et la limitation des inscriptions sont décrites dans la [spécification 002](docs/specs/002-deconnexion-limite-inscriptions.md) et dans l'[ADR 002](docs/adr/002-deconnexion-limite-inscriptions.md).
 
+La suppression de compte est décrite dans la [spécification 003](docs/specs/003-suppression-compte.md) et dans l'[ADR 003](docs/adr/003-suppression-compte.md).
+
 ## Prérequis
 
 - PHP 8.4 avec les extensions `intl`, `mbstring`, `pdo_mysql` et `zip`
@@ -47,6 +49,7 @@ L'API répond alors sur `http://127.0.0.1:8000/api/...`. La base doit être lanc
 | GET | `/api/tasks/{id}` | Jeton | 200 | 401, 404 |
 | PATCH | `/api/tasks/{id}` | Jeton | 200 | 400, 401, 404, 415, 422 |
 | DELETE | `/api/tasks/{id}` | Jeton | 204 | 401, 404 |
+| POST | `/api/account/delete` | Jeton | 204 | 400, 401, 403, 415, 422, 429 |
 
 « Jeton » signifie : en-tête `Authorization: Bearer <jeton>`. Le jeton vient de `/api/login`.
 
@@ -111,6 +114,29 @@ Authorization: Bearer <jeton>
 Réponse, `204 No Content`, sans corps.
 
 Un jeton absent, inconnu, mal formé, expiré ou déjà fermé donne `401` (même réponse que pour les autres routes protégées). Pour reprendre la main, il faut se reconnecter avec `/api/login`.
+
+### Suppression de compte
+
+Supprime le compte du jeton présenté, avec toutes ses tâches et tous ses jetons. Le mot de passe du compte est demandé pour confirmer. Le compte visé est toujours celui du jeton : aucun identifiant ni e-mail n'est lu dans la requête.
+
+Requête :
+
+```http
+POST /api/account/delete HTTP/1.1
+Host: 127.0.0.1:8000
+Content-Type: application/json
+Authorization: Bearer <jeton>
+
+{"password": "mot-de-passe-long-1"}
+```
+
+Réponse, `204 No Content`, sans corps.
+
+La suppression est immédiate et définitive. Le compte, ses tâches et tous ses jetons sont effacés ensemble : les connexions ouvertes sur tous les appareils cessent de fonctionner. L'e-mail peut servir à une nouvelle inscription aussitôt ; la nouvelle inscription repart d'un compte vide.
+
+Mauvais mot de passe : `403` avec le détail `Mot de passe incorrect.`, et rien n'est supprimé. Le mot de passe n'a pas de règle de longueur ici : un mot de passe trop court est simplement incorrect.
+
+Limite : 5 tentatives par minute et par compte, quel que soit le jeton ou l'adresse IP utilisés. Comptent les demandes au corps valide, bon ou mauvais mot de passe. Ne comptent pas : les `401` (jeton refusé avant la route), les `400`, `415` et `422`, et les `429` eux-mêmes. La minute commence à la première tentative comptée. Une fois la limite atteinte, même le bon mot de passe reçoit `429 Too Many Requests` avec l'en-tête `Retry-After` (délai en secondes) et `Cache-Control: no-store`. Un autre compte n'est pas bloqué.
 
 ### Créer une tâche
 
@@ -187,9 +213,10 @@ Les autres codes :
 
 - `400` : corps JSON illisible, ou JSON qui n'est pas un objet.
 - `401` : jeton absent, inconnu, mal formé, expiré ou déjà fermé par une déconnexion, ou identifiants refusés. La réponse est identique dans les deux cas de connexion.
+- `403` : mot de passe incorrect pour la suppression de compte (`/api/account/delete`). La réponse ne dit rien de plus.
 - `404` : tâche inexistante ou appartenant à un autre utilisateur. La réponse est la même dans les deux cas.
 - `415` : corps envoyé sans `Content-Type: application/json`.
-- `429` : trop de tentatives de connexion ou d'inscription. L'en-tête `Retry-After` indique le délai en secondes.
+- `429` : trop de tentatives de connexion, d'inscription ou de suppression de compte. L'en-tête `Retry-After` indique le délai en secondes.
 
 ## Limites connues
 
@@ -205,7 +232,12 @@ Les autres codes :
 - HTTPS est obligatoire dès que l'API n'est plus sur le poste local.
 - Les tâches n'ont pas de date de création.
 - La migration n'a pas de retour arrière (`down()` est refusé) : une correction passe par une nouvelle migration.
-- Pas de suppression de compte par l'API. Le projet n'utilise que des comptes fictifs ; le RGPD reste à traiter avant une ouverture au public.
+- Le projet n'utilise que des comptes fictifs ; le RGPD reste à traiter avant une ouverture au public.
+- Suppression de compte :
+  - le journal binaire MySQL peut garder les lignes supprimées (e-mail et mot de passe haché compris) pendant 30 jours par défaut, et les sauvegardes ne sont pas effacées par la suppression ;
+  - le compteur de tentatives n'est pas atomique : des requêtes simultanées peuvent dépasser 5 essais ;
+  - qui détient un jeton volé peut bloquer la suppression une minute à la fois, jusqu'à l'expiration du jeton (une heure) ;
+  - si la suppression répond `500` (rare : le second essai a aussi échoué), reconnectez-vous ou réessayez. En cas d'interblocage, l'instruction est annulée : le compte existe toujours.
 
 ## Tests
 
