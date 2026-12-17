@@ -7,6 +7,7 @@ namespace App\Tests\Functional;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Cache\Adapter\AdapterInterface;
 
 /**
  * Base des tests d'API : base vidée avant chaque test (la cascade vide
@@ -20,6 +21,11 @@ abstract class ApiTestCase extends WebTestCase
     {
         $this->client = static::createClient();
         $this->connection()->executeStatement('DELETE FROM app_user WHERE id > 0');
+
+        // Les compteurs des limiteurs (connexion, inscription) ne doivent pas passer d'un test à l'autre.
+        $limiterCache = static::getContainer()->get('cache.rate_limiter');
+        self::assertInstanceOf(AdapterInterface::class, $limiterCache);
+        $limiterCache->clear();
     }
 
     /** Crée un compte directement en base et renvoie un jeton valide obtenu par la vraie connexion. */

@@ -1,0 +1,7 @@
+framework:
+    rate_limiter:
+        # Inscription : 5 tentatives par heure et par adresse (toute tentative compte).
+        registration:
+            policy: 'fixed_window'
+            limit: 5
+            interval: '1 hour'

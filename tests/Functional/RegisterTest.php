@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Cache\Adapter\AdapterInterface;
+use Symfony\Component\RateLimiter\Policy\Window;
+use Symfony\Component\RateLimiter\Storage\CacheStorage;
 
 /**
- * Inscription (CA1, CA2, CA3).
+ * Inscription (CA1, CA2, CA3) et limitation des tentatives (CA30 à CA36).
  */
 final class RegisterTest extends ApiTestCase
 {
@@ -146,5 +149,139 @@ final class RegisterTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(415);
         self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+    }
+
+    /** Cinq tentatives mêlant 201, 400, 415 et 422 (donnée invalide et e-mail déjà utilisé). */
+    private function exhaustAttempts(string $remoteAddr = '127.0.0.1'): void
+    {
+        $server = ['REMOTE_ADDR' => $remoteAddr];
+        $this->jsonRequest('POST', '/api/register', ['email' => 'alice@example.test', 'password' => self::PASSWORD], null, $server);
+        self::assertResponseStatusCodeSame(201);
+        $this->jsonRequest('POST', '/api/register', '{"email": ', null, $server);
+        self::assertResponseStatusCodeSame(400);
+        $this->jsonRequest('POST', '/api/register', 'email=a@example.test', null, ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'] + $server);
+        self::assertResponseStatusCodeSame(415);
+        $this->jsonRequest('POST', '/api/register', ['email' => 'pas-un-email', 'password' => 'court'], null, $server);
+        self::assertResponseStatusCodeSame(422);
+        $this->jsonRequest('POST', '/api/register', ['email' => 'alice@example.test', 'password' => self::PASSWORD], null, $server);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    /** @return array<string, string> */
+    private function blockedFingerprint(): array
+    {
+        $response = $this->client->getResponse();
+
+        return [
+            'status' => (string) $response->getStatusCode(),
+            'body' => (string) $response->getContent(),
+            'type' => (string) $response->headers->get('Content-Type'),
+            'cache' => (string) $response->headers->get('Cache-Control'),
+        ];
+    }
+
+    private function assertBlocked(): void
+    {
+        self::assertResponseStatusCodeSame(429);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+        self::assertResponseHeaderSame('Cache-Control', 'no-store, private');
+        $retryAfter = $this->client->getResponse()->headers->get('Retry-After');
+        self::assertMatchesRegularExpression('/^\d+$/', (string) $retryAfter);
+        self::assertGreaterThanOrEqual(1, (int) $retryAfter);
+        // 3601 possible : le limiteur arrondit à la seconde supérieure pour ne jamais annoncer un délai trop court.
+        self::assertLessThanOrEqual(3601, (int) $retryAfter);
+    }
+
+    public function testFirstAttemptsOfAnOriginAreAccepted(): void
+    {
+        $this->register(['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    public function testSixthAttemptIsRefusedEvenWhenValidAndCreatesNoAccount(): void
+    {
+        $this->exhaustAttempts();
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user'));
+
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+
+        $this->assertBlocked();
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user'));
+        self::assertFalse($this->connection()->fetchOne('SELECT id FROM app_user WHERE email = ?', ['bob@example.test']));
+    }
+
+    public function testBlockedOriginGetsTheSameAnswerForInvalidDuplicateAndValidData(): void
+    {
+        $this->exhaustAttempts();
+
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+        $valid = $this->blockedFingerprint();
+        $this->register(['email' => 'pas-un-email', 'password' => 'court']);
+        $invalid = $this->blockedFingerprint();
+        $this->register(['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        $duplicate = $this->blockedFingerprint();
+        $this->register('{"email": ');
+        $unreadable = $this->blockedFingerprint();
+
+        self::assertSame('429', $valid['status']);
+        self::assertSame($valid, $invalid);
+        self::assertSame($valid, $duplicate);
+        self::assertSame($valid, $unreadable);
+        self::assertStringNotContainsString('violations', $valid['body']);
+        self::assertStringNotContainsString('alice', $valid['body']);
+    }
+
+    public function testAnotherOriginIsNotAffectedByABlockedOne(): void
+    {
+        $this->exhaustAttempts();
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+        $this->assertBlocked();
+
+        $this->jsonRequest('POST', '/api/register', ['email' => 'carol@example.test', 'password' => self::PASSWORD], null, ['REMOTE_ADDR' => '203.0.113.7']);
+
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    public function testForgedForwardedForHeaderDoesNotChangeTheOrigin(): void
+    {
+        $this->exhaustAttempts();
+
+        $this->jsonRequest('POST', '/api/register', ['email' => 'bob@example.test', 'password' => self::PASSWORD], null, ['HTTP_X_FORWARDED_FOR' => '198.51.100.99']);
+
+        $this->assertBlocked();
+    }
+
+    public function testLoginAndTasksStayAvailableWhileOriginIsBlocked(): void
+    {
+        $this->exhaustAttempts();
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+        $this->assertBlocked();
+
+        $this->jsonRequest('POST', '/api/login', ['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        self::assertResponseStatusCodeSame(200);
+        $token = (string) $this->responseData()['token'];
+
+        $this->jsonRequest('GET', '/api/tasks', null, $token);
+        self::assertResponseStatusCodeSame(200);
+    }
+
+    public function testOriginCanRegisterAgainOnceTheWindowHasElapsed(): void
+    {
+        $this->exhaustAttempts();
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+        $this->assertBlocked();
+
+        // Simule plus d'une heure écoulée : fenêtre pleine, datée d'il y a 3601 secondes.
+        $cache = static::getContainer()->get('cache.rate_limiter');
+        self::assertInstanceOf(AdapterInterface::class, $cache);
+        $started = microtime(true) - 3601;
+        $window = new Window('registration-127.0.0.1', 3600, 5, $started);
+        $window->add(5, $started);
+        (new CacheStorage($cache))->save($window);
+
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(201);
     }
 }

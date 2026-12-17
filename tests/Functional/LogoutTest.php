@@ -4,22 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
-use Symfony\Component\Cache\Adapter\AdapterInterface;
-
 /**
  * CA23 à CA29 : déconnexion par fermeture du seul jeton présenté.
  */
 final class LogoutTest extends ApiTestCase
 {
     private const PASSWORD = 'mot-de-passe-solide';
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $limiterCache = static::getContainer()->get('cache.rate_limiter');
-        self::assertInstanceOf(AdapterInterface::class, $limiterCache);
-        $limiterCache->clear();
-    }
 
     /** @return array{string, array<string, string|null>} corps et en-têtes utiles de la dernière réponse */
     private function fingerprint(): array

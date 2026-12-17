@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
-use Symfony\Component\Cache\Adapter\AdapterInterface;
-
 /**
  * Parcours complet de deux utilisateurs, uniquement par HTTP.
  * Les cas limites sont couverts par les autres fichiers de ce dossier.
@@ -13,14 +11,6 @@ use Symfony\Component\Cache\Adapter\AdapterInterface;
 final class TaskJourneyTest extends ApiTestCase
 {
     private const PASSWORD = 'mot-de-passe-solide';
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $limiterCache = static::getContainer()->get('cache.rate_limiter');
-        self::assertInstanceOf(AdapterInterface::class, $limiterCache);
-        $limiterCache->clear();
-    }
 
     /** Inscription puis connexion, par HTTP. */
     private function signUpAndLogIn(string $email): string
