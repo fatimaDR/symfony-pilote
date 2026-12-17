@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé. La spécification n'est pas encore validée par la cliente : ce plan suit les recommandations de sa section 5.
+Accepté par la cliente le 2026-12-17, y compris l'erreur 500 rare et la trace dans le journal binaire (section 5). Ce plan suit les recommandations de la section 5 de la spécification.
 
 ## 2. Contexte
 
@@ -86,7 +86,7 @@ Les questions 6 et 7 ne changent pas ce plan.
 
 ## 6. Tâches
 
-À faire dans cet ordre, une fois la spécification et cet ADR acceptés.
+À faire dans cet ordre.
 
 | N° | Rôle | Fichiers | CA | Critère de fin |
 |---|---|---|---|---|

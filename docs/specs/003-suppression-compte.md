@@ -1,6 +1,6 @@
 # 003 - Suppression de compte
 
-Statut : proposée.
+Statut : validée par la cliente le 2026-12-17, avec les recommandations de la section 5 (la question 7 reste ouverte).
 
 ## 1. Contexte
 
@@ -50,7 +50,7 @@ Hypothèses retenues (voir section 5) : l'utilisateur doit redonner son mot de p
 
 ## 5. Questions ouvertes
 
-Chaque ligne donne l'hypothèse retenue ci-dessus et la recommandation ; la cliente doit trancher.
+Tranchées par la cliente le 2026-12-17 : les recommandations 1 à 6 et 8 sont retenues, la question 7 reste ouverte.
 
 1. **Confirmation par mot de passe.** Hypothèse : l'utilisateur redonne son mot de passe (CA37, CA42). Cela protège contre une connexion volée ou laissée ouverte sur un appareil partagé. Autre choix : une connexion valide suffit. Recommandation : exiger le mot de passe, l'action étant irréversible.
 2. **Immédiate et définitive, ou avec délai.** Hypothèse : tout est effacé tout de suite, sans retour possible. Autre choix : délai de grâce (par exemple 30 jours) pendant lequel l'utilisateur peut annuler, mais les données restent conservées entre-temps. Recommandation : suppression immédiate, plus simple et conforme à la demande « supprimer toutes ses données ».
