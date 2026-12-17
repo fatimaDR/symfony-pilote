@@ -8,6 +8,9 @@ services:
       - --innodb-buffer-pool-size=64M
       - --performance-schema=OFF
       - --max-connections=30
+      # RGPD (ADR 005) : pas de journal binaire, qui gardait les lignes supprimées 30 jours.
+      # Sur un volume existant, vider d'abord les anciens fichiers : voir le README.
+      - --disable-log-bin
     mem_limit: 512m
     # Mots de passe créés par : php bin/preparer-env.php (fichier jamais versionné)
     env_file: .env.docker.local

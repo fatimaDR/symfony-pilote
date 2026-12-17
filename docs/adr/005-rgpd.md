@@ -71,12 +71,12 @@ Spécification : [005-rgpd.md](../specs/005-rgpd.md). La cliente a validé le **
   - la durée des journaux sous un hébergeur reste à établir (CA110 et CA121, lot 2).
 - **Risque** : sur un volume déjà existant, oublier `RESET BINARY LOGS AND GTIDS` laisse des fichiers `binlog.*` avec des lignes de comptes supprimés.
 
-**À vérifier par un essai.** Essais 3, 7 et 8 faits le 2026-12-17 sans rien modifier ; les autres demandent le code ou la nouvelle configuration.
+**À vérifier par un essai.** Essais 1, 2, 3, 7 et 8 faits le 2026-12-17 ; les autres demandent le code ou la nouvelle configuration.
 
 | N° | Affirmation | Commande | Résultat attendu |
 |---|---|---|---|
-| 1 | Option MySQL 8.4 | `docker compose up -d --wait` puis `docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT @@log_bin"'` | `0` ; conteneur sain ; `php bin/phpunit` au vert |
-| 2 | Purge des anciens fichiers | Avant l'essai 1 : `RESET BINARY LOGS AND GTIDS` ; après : `docker compose exec db ls /var/lib/mysql` | Au plus un `binlog.000001` presque vide ; `SELECT COUNT(*) FROM pilote.app_user` inchangé |
+| 1 | Option MySQL 8.4 | `docker compose up -d --wait` puis `docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT @@log_bin"'` | `0` ; conteneur sain ; `php bin/phpunit` au vert. **Confirmé** (`pilote` et `pilote_test`, 237 tests) |
+| 2 | Purge des anciens fichiers | Avant l'essai 1 : `RESET BINARY LOGS AND GTIDS` ; après : `docker compose exec db ls /var/lib/mysql` | Au plus un `binlog.000001` presque vide ; `SELECT COUNT(*) FROM pilote.app_user` inchangé. **Confirmé** : quatre fichiers (670 Mo) remplacés par un `binlog.000001` de 181 octets ; comptes inchangés |
 | 3 | Sortie du logger par défaut | `php -r "var_dump(ini_get('error_log'));"` et `php bin/console debug:container logger` | Chaîne vide (terminal) et classe `Symfony\Component\HttpKernel\Log\Logger` ; sinon, ajouter ce fichier à la page et au registre. **Confirmé** (`C:\php84\php.ini`, `log_errors=1`, `error_log` vide ; pas de `var/log`) |
 | 4 | `logger` redéfini en test et non remplacé par FrameworkBundle | `php bin/console debug:container logger --env=test` | Arguments `debug` et `var/log/test.log` |
 | 5 | Une 500 de `/api` n'est pas écrite une seconde fois par `ErrorListener` | Test fonctionnel de la tâche 4 (log `debug`) | Une seule ligne, sans message |
