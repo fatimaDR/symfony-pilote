@@ -220,4 +220,50 @@ final class LoginTest extends ApiTestCase
 
         self::assertSame($before, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM access_token'));
     }
+
+    private static function deadlock(): \Doctrine\DBAL\Exception\DeadlockException
+    {
+        $driver = new class('Deadlock found when trying to get lock', 1213) extends \Exception implements \Doctrine\DBAL\Driver\Exception {
+            public function getSQLState(): string
+            {
+                return '40001';
+            }
+        };
+
+        return new \Doctrine\DBAL\Exception\DeadlockException($driver, null);
+    }
+
+    public function testLoginSucceedsWhenTheCleanupIsRolledBackByADeadlock(): void
+    {
+        $this->createUserAndToken(self::EMAIL, self::PASSWORD);
+        // Nouveau noyau : un service déjà créé par la première requête ne peut plus être remplacé.
+        static::ensureKernelShutdown();
+        $this->client = static::createClient();
+        $tokens = $this->createStub(\App\Repository\AccessTokenRepository::class);
+        $tokens->method('deleteExpired')->willThrowException(self::deadlock());
+        static::getContainer()->set(\App\Repository\AccessTokenRepository::class, $tokens);
+
+        $this->jsonRequest('POST', '/api/login', ['email' => self::EMAIL, 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(200);
+        $token = $this->responseData()['token'];
+        self::assertIsString($token);
+        $this->jsonRequest('GET', '/api/tasks', null, $token);
+        self::assertResponseStatusCodeSame(200);
+    }
+
+    public function testOtherExceptionsFromTheCleanupAreNotIgnored(): void
+    {
+        $this->createUserAndToken(self::EMAIL, self::PASSWORD);
+        // Nouveau noyau : un service déjà créé par la première requête ne peut plus être remplacé.
+        static::ensureKernelShutdown();
+        $this->client = static::createClient();
+        $this->client->catchExceptions(false);
+        $tokens = $this->createStub(\App\Repository\AccessTokenRepository::class);
+        $tokens->method('deleteExpired')->willThrowException(new \RuntimeException('autre'));
+        static::getContainer()->set(\App\Repository\AccessTokenRepository::class, $tokens);
+
+        $this->expectException(\RuntimeException::class);
+        $this->jsonRequest('POST', '/api/login', ['email' => self::EMAIL, 'password' => self::PASSWORD]);
+    }
 }

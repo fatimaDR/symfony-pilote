@@ -7,6 +7,7 @@ namespace App\Security;
 use App\Entity\AccessToken;
 use App\Entity\User;
 use App\Repository\AccessTokenRepository;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,7 +37,11 @@ final readonly class LoginSuccessHandler implements AuthenticationSuccessHandler
         }
 
         $now = time();
-        $this->tokens->deleteExpired($now);
+        try {
+            $this->tokens->deleteExpired($now);
+        } catch (RetryableException) {
+            // Simple ménage, en conflit de verrous avec une suppression de compte : la prochaine connexion le refera.
+        }
 
         $plain = bin2hex(random_bytes(32));
         $this->entityManager->persist(new AccessToken($user, hash('sha256', $plain), $now + self::LIFETIME));

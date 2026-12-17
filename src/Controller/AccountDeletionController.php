@@ -9,6 +9,7 @@ use App\Entity\User;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Repository\UserRepository;
+use Doctrine\DBAL\Exception\RetryableException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
@@ -61,7 +62,12 @@ final readonly class AccountDeletionController
             return new ProblemResponse(403, 'Mot de passe incorrect.');
         }
 
-        $this->users->deleteById($user->getId());
+        try {
+            $this->users->deleteById($user->getId());
+        } catch (RetryableException) {
+            // Conflit de verrous (ex. interblocage MySQL 1213) : l'instruction a été annulée, un seul nouvel essai.
+            $this->users->deleteById($user->getId());
+        }
         $limiter->reset();
 
         return new Response(null, Response::HTTP_NO_CONTENT);

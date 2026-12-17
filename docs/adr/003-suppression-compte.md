@@ -36,6 +36,7 @@ Le DTO ne reprend pas les règles de longueur de l'inscription : un mot de passe
 - *Création de tâche ou connexion déjà authentifiée* : si son `INSERT` passe avant, la cascade efface la ligne ; s'il passe après, la clé étrangère le refuse (essais 2 et 3). Rien ne survit. Dans le second cas, la réponse est un **500** générique de `ApiExceptionListener`, pas un 401. Accepté : fenêtre très courte, compte déjà supprimé, aucune donnée écrite.
 - *Modification de tâche* : elle peut répondre 200 sans rien enregistrer. *Lecture* : liste vide ou 404.
 - *Toute requête authentifiée après la suppression* : 401 (CA41).
+- *Connexion de n'importe quel utilisateur* : elle purge les jetons expirés, et peut croiser la suppression en verrouillant les mêmes lignes dans un autre ordre. MySQL annule alors l'une des deux (erreur 1213, reproduite par un essai synchronisé : essai 7). La connexion ignore cet échec de purge, la suivante la refera ; la suppression est réessayée une fois. Un second échec donne un 500, et le compte existe toujours.
 
 ## 4. Alternatives écartées
 
@@ -70,6 +71,7 @@ Le DTO ne reprend pas les règles de longueur de l'inscription : un mot de passe
 | 4 | Cinq essais acceptés, sixième refusé | Confirmé ; `reset()` efface le fichier du compteur |
 | 5 | `cache:pool:prune` traite les compteurs | `cache.rate_limiter` est bien nettoyé |
 | 6 | Journal binaire de MySQL | Actif, lignes complètes, gardé 30 jours |
+| 7 | Suppression et purge au même instant (trouvé à la relecture) | Interblocage dans 4 essais sur 8 ; la purge est annulée, le compte est supprimé |
 
 **Si la cliente choisit autrement** (questions de la section 5 de la spécification)
 
@@ -90,7 +92,7 @@ Les questions 6 et 7 ne changent pas ce plan.
 
 | N° | Rôle | Fichiers | CA | Critère de fin |
 |---|---|---|---|---|
-| 1 | backend-developer | `config/packages/rate_limiter.yaml`, `src/Controller/AccountDeletionController.php`, `src/Dto/AccountDeletionInput.php`, `src/Repository/UserRepository.php`, `tests/Functional/AccountDeletionTest.php` | 37 à 49 | Cas ci-dessous testés ; `php bin/phpunit` et `php bin/console lint:container` au vert |
+| 1 | backend-developer | `config/packages/rate_limiter.yaml`, `src/Controller/AccountDeletionController.php`, `src/Dto/AccountDeletionInput.php`, `src/Repository/UserRepository.php`, `src/Security/LoginSuccessHandler.php`, `tests/Functional/{AccountDeletionTest,LoginTest}.php` | 37 à 49 | Cas ci-dessous testés ; `php bin/phpunit` et `php bin/console lint:container` au vert |
 | 2 | documentation-agent | `README.md`, `CHANGELOG.md` | - | Route, codes 403 et 429 et limites de la section 5 décrits ; la mention « Pas de suppression de compte par l'API » retirée, celle sur le RGPD gardée |
 
 Cas à tester dans la tâche 1 :

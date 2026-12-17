@@ -239,7 +239,7 @@ final class AccountDeletionTest extends ApiTestCase
         self::assertSame($before, $this->snapshot());
     }
 
-    public function testMissingBodyGives400OrRefusalAndChangesNothing(): void
+    public function testMissingBodyGives400AndChangesNothing(): void
     {
         $token = $this->createUserAndToken();
         $before = $this->snapshot();
@@ -453,5 +453,75 @@ final class AccountDeletionTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(422);
         self::assertSame(['email'], $this->violationPaths());
+    }
+
+    private static function deadlock(): \Doctrine\DBAL\Exception\DeadlockException
+    {
+        $driver = new class('Deadlock found when trying to get lock', 1213) extends \Exception implements \Doctrine\DBAL\Driver\Exception {
+            public function getSQLState(): string
+            {
+                return '40001';
+            }
+        };
+
+        return new \Doctrine\DBAL\Exception\DeadlockException($driver, null);
+    }
+
+    /** @param int $failures nombre d'essais qui lèvent l'interblocage avant que le vrai repository soit appelé */
+    private function replaceUsersWithDeadlockingDouble(int $failures): \stdClass
+    {
+        // Nouveau noyau : un service déjà créé par la première requête ne peut plus être remplacé.
+        static::ensureKernelShutdown();
+        $this->client = static::createClient();
+        $registry = static::getContainer()->get('doctrine');
+        self::assertInstanceOf(\Doctrine\Persistence\ManagerRegistry::class, $registry);
+        $real = new \App\Repository\UserRepository($registry);
+        $state = new \stdClass();
+        $state->calls = 0;
+        $double = $this->createStub(\App\Repository\UserRepository::class);
+        $double->method('deleteById')->willReturnCallback(function (int $id) use ($state, $failures, $real): int {
+            if (++$state->calls <= $failures) {
+                throw self::deadlock();
+            }
+
+            return $real->deleteById($id);
+        });
+        static::getContainer()->set(\App\Repository\UserRepository::class, $double);
+
+        return $state;
+    }
+
+    public function testDeletionIsRetriedOnceAfterADeadlock(): void
+    {
+        $token = $this->createUserAndToken();
+        $id = $this->userId('alice@example.test');
+        $state = $this->replaceUsersWithDeadlockingDouble(1);
+
+        $this->deleteAccount(['password' => self::PASSWORD], $token);
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(2, $state->calls);
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user WHERE id = ?', [$id]));
+    }
+
+    public function testTwoDeadlocksInARowGive500ProblemAndKeepTheAccount(): void
+    {
+        $token = $this->createUserAndToken();
+        $id = $this->userId('alice@example.test');
+        $state = $this->replaceUsersWithDeadlockingDouble(2);
+        $limiter = static::getContainer()->get('limiter.account_deletion');
+        self::assertInstanceOf(\Symfony\Component\RateLimiter\RateLimiterFactoryInterface::class, $limiter);
+        $before = $limiter->create((string) $id)->consume(0)->getRemainingTokens();
+
+        $this->deleteAccount(['password' => self::PASSWORD], $token);
+
+        // Le réessai ne compte pas comme un second essai de mot de passe.
+        self::assertSame($before - 1, $limiter->create((string) $id)->consume(0)->getRemainingTokens());
+
+        $response = $this->client->getResponse();
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->headers->get('Content-Type'));
+        self::assertSame(2, $state->calls);
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user WHERE id = ?', [$id]));
     }
 }
