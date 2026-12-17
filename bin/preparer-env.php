@@ -40,6 +40,9 @@ if ([] !== $existing) {
     exit(1);
 }
 
+// Fichiers lisibles par le seul propriétaire (sans effet sous Windows).
+umask(0077);
+
 foreach ($files as $name => $vars) {
     $content = '';
     foreach ($vars as $key => $value) {
@@ -49,6 +52,7 @@ foreach ($files as $name => $vars) {
         fwrite(\STDERR, "Impossible d'écrire $name\n");
         exit(1);
     }
+    chmod("$root/$name", 0600);
     echo "Créé : $name\n";
 }
 

@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * Inscription (CA1, CA2, CA3).
+ */
+final class RegisterTest extends ApiTestCase
+{
+    private const PASSWORD = 'mot-de-passe-solide';
+
+    private function register(mixed $body): void
+    {
+        $this->jsonRequest('POST', '/api/register', $body);
+    }
+
+    public function testRegistrationCreatesAccountWithoutLeakingPassword(): void
+    {
+        $this->register(['email' => 'Alice@Example.TEST', 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(201);
+        $content = (string) $this->client->getResponse()->getContent();
+        self::assertSame(['email', 'id'], $this->sortedKeys());
+        self::assertSame('alice@example.test', $this->responseData()['email']);
+        self::assertStringNotContainsString(self::PASSWORD, $content);
+        self::assertStringNotContainsString('password', $content);
+
+        $stored = $this->connection()->fetchOne('SELECT password FROM app_user WHERE email = ?', ['alice@example.test']);
+        self::assertIsString($stored);
+        self::assertNotSame(self::PASSWORD, $stored);
+        self::assertStringNotContainsString($stored, $content);
+    }
+
+    /** @return list<string> */
+    private function sortedKeys(): array
+    {
+        $keys = array_keys($this->responseData());
+        sort($keys);
+
+        return $keys;
+    }
+
+    public function testDuplicateEmailIsRefusedEvenWithDifferentCase(): void
+    {
+        $this->register(['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        self::assertResponseStatusCodeSame(201);
+
+        $this->register(['email' => 'ALICE@example.test', 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+        self::assertSame(['email'], $this->violationPaths());
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user'));
+    }
+
+    public function testRegistrationStillWorksAfterDuplicateInTheSameKernel(): void
+    {
+        // Sans redémarrage du noyau : l'EntityManager fermé par le doublon doit être remplacé.
+        $this->client->disableReboot();
+        $this->register(['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        $this->register(['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        self::assertResponseStatusCodeSame(422);
+
+        $this->register(['email' => 'bob@example.test', 'password' => self::PASSWORD]);
+
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    public function testSeveralInvalidFieldsGiveSeveralViolations(): void
+    {
+        $this->register(['email' => 'pas-un-email', 'password' => 'court']);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['email', 'password'], $this->violationPaths());
+    }
+
+    /** @return iterable<string, array{mixed, list<string>}> */
+    public static function invalidBodies(): iterable
+    {
+        yield 'objet vide' => [[], ['email', 'password']];
+        yield 'champs absents' => [new \stdClass(), ['email', 'password']];
+        yield 'mauvais types' => [['email' => 123, 'password' => ['a']], ['email', 'password']];
+        yield 'null' => [['email' => null, 'password' => null], ['email', 'password']];
+        yield 'mot de passe absent' => [['email' => 'alice@example.test'], ['password']];
+        yield 'e-mail absent' => [['password' => 'mot-de-passe-solide'], ['email']];
+        yield 'mot de passe de 11 caractères' => [['email' => 'a@example.test', 'password' => str_repeat('a', 11)], ['password']];
+        yield 'mot de passe trop long' => [['email' => 'a@example.test', 'password' => str_repeat('a', 73)], ['password']];
+        yield 'mot de passe multi-octets trop long' => [['email' => 'a@example.test', 'password' => str_repeat('é', 40)], ['password']];
+        yield 'e-mail de 181 caractères' => [['email' => str_repeat('a', 169).'@example.com', 'password' => 'mot-de-passe-solide'], ['email']];
+        yield 'espaces autour de l\'e-mail' => [['email' => ' alice@example.test ', 'password' => 'mot-de-passe-solide'], ['email']];
+        yield 'saut de ligne final' => [['email' => "alice@example.test\n", 'password' => 'mot-de-passe-solide'], ['email']];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('invalidBodies')]
+    public function testInvalidBodyIsRefusedWithEveryFaultyField(mixed $body, array $expected): void
+    {
+        $this->register(\is_array($body) && [] === $body ? '{}' : $body);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame($expected, $this->violationPaths());
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM app_user'));
+    }
+
+    public function testBoundaryLengthsAreAccepted(): void
+    {
+        $email = str_repeat('a', 64).'@'.str_repeat('b', 63).'.'.str_repeat('c', 46).'.test'; // 180 caractères
+        self::assertSame(180, \strlen($email));
+
+        $this->register(['email' => $email, 'password' => str_repeat('p', 72)]);
+
+        self::assertResponseStatusCodeSame(201);
+    }
+
+    #[DataProvider('nonObjectBodies')]
+    public function testJsonWhichIsNotAnObjectIsRefusedWith400(string $raw): void
+    {
+        $this->register($raw);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function nonObjectBodies(): iterable
+    {
+        yield 'illisible' => ['{"email": '];
+        yield 'vide' => [''];
+        yield 'liste' => ['[]'];
+        yield 'liste non vide' => ['["a","b"]'];
+        yield 'chaîne' => ['"texte"'];
+        yield 'nombre' => ['42'];
+        yield 'null' => ['null'];
+        yield 'booléen' => ['true'];
+    }
+
+    public function testNonJsonContentTypeIsRefusedWith415(): void
+    {
+        $this->jsonRequest('POST', '/api/register', 'email=a@example.test', null, ['CONTENT_TYPE' => 'application/x-www-form-urlencoded']);
+
+        self::assertResponseStatusCodeSame(415);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+    }
+}
