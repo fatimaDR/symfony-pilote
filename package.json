@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "tsc --noEmit && vite build",
-    "test:web": "playwright test"
+    "test:web": "tsc -p tests/web/tsconfig.json && playwright test"
   },
   "dependencies": {
     "react": "19.3.1",
