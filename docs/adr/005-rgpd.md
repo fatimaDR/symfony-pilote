@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé.
+Accepté par la cliente le 2026-12-17, y compris le vidage des anciens journaux binaires avec le mot de passe administrateur lu dans le conteneur.
 
 ## 2. Contexte
 
