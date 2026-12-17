@@ -21,3 +21,12 @@ services:
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+
+when@test:
+    services:
+        # Journal de test lisible par LogPrivacyTest (ADR 005, CA119) : tout niveau, dans var/log/test.log.
+        logger:
+            class: Symfony\Component\HttpKernel\Log\Logger
+            arguments:
+                $minLevel: 'debug'
+                $output: '%kernel.logs_dir%/test.log'

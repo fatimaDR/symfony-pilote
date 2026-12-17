@@ -43,14 +43,14 @@ final readonly class ApiExceptionListener
         }
 
         if ($status >= 500) {
-            // Le logger par défaut de Symfony ignore le contexte : la cause va dans le texte.
-            // Jamais le corps de la requête.
-            $this->logger->error('Erreur interne sur une route de l\'API : {class}: {message} ({file}:{line})', [
+            // Ni le message (il peut porter un e-mail, un titre ou du SQL), ni l'exception en contexte,
+            // ni le corps de la requête : la classe, le code, le fichier et la ligne suffisent (CA119).
+            // Le logger par défaut de Symfony ignore le contexte : tout va dans le texte.
+            $this->logger->error('Erreur interne sur une route de l\'API : {class} (code {code}) ({file}:{line})', [
                 'class' => $throwable::class,
-                'message' => $throwable->getMessage(),
+                'code' => $throwable->getCode(),
                 'file' => $throwable->getFile(),
                 'line' => $throwable->getLine(),
-                'exception' => $throwable,
             ]);
             $event->setResponse(new ProblemResponse(500));
 

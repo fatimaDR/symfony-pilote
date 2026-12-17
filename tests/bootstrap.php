@@ -12,6 +12,15 @@ if ($_SERVER['APP_DEBUG']) {
     umask(0000);
 }
 
+// Le logger de test écrit dans var/log/test.log (config/services.yaml) : le dossier doit exister.
+$logsDir = dirname(__DIR__).'/var/log';
+if (!is_dir($logsDir) && !mkdir($logsDir, 0777, true) && !is_dir($logsDir)) {
+    fwrite(STDERR, sprintf("Impossible de créer %s.\n", $logsDir));
+    exit(1);
+}
+// Un journal par passage : sinon il grossit d'environ 3 Mo à chaque lancement.
+file_put_contents($logsDir.'/test.log', '');
+
 /**
  * Rebuilds the test database schema from the migrations, so that tests
  * run against the real schema. Refuses to run outside the "test" environment.
