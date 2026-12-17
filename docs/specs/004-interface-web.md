@@ -1,6 +1,6 @@
 # 004 - Interface web
 
-Statut : proposée.
+Statut : validée par la cliente le 2026-12-17, avec les recommandations de la section 5.
 
 ## 1. Contexte
 

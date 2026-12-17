@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé. Rien n'est installé avant l'accord de la cliente sur les paquets de la section 3 et sur les deux limites signalées en section 5 (onglet dupliqué, déconnexion sans réseau).
+Accepté par la cliente le 2026-12-17, avec les paquets de la section 3 et trois limites de la section 5 (onglet dupliqué, déconnexion sans réseau, coupure pendant une création).
 
 ## 2. Contexte
 
