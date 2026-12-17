@@ -2,16 +2,21 @@
 
 API de gestion des tâches personnelles, où chaque utilisateur organise son travail. Chaque utilisateur a un compte et ne voit que ses propres tâches.
 
+Il y a désormais une interface web en plus de l'API. Elle est servie à la même adresse, par le même serveur.
+
 Les spécifications et la décision d'architecture sont dans `docs/specs/001-gestion-taches.md` et `docs/adr/001-api-gestion-taches.md`.
 
 La déconnexion et la limitation des inscriptions sont décrites dans la [spécification 002](docs/specs/002-deconnexion-limite-inscriptions.md) et dans l'[ADR 002](docs/adr/002-deconnexion-limite-inscriptions.md).
 
 La suppression de compte est décrite dans la [spécification 003](docs/specs/003-suppression-compte.md) et dans l'[ADR 003](docs/adr/003-suppression-compte.md).
 
+L'interface web est décrite dans la [spécification 004](docs/specs/004-interface-web.md) et dans l'[ADR 004](docs/adr/004-interface-web.md).
+
 ## Prérequis
 
 - PHP 8.4 avec les extensions `intl`, `mbstring`, `pdo_mysql` et `zip`
 - Composer 2
+- Node 26 et npm (le champ `engines` de `package.json` demande Node 26 ou plus récent)
 - Docker Desktop
 
 ## Installation
@@ -27,15 +32,46 @@ php bin/console doctrine:migrations:migrate --no-interaction
 
 MySQL écoute sur `127.0.0.1:3307`. L'utilisateur de développement n'a pas le droit `DROP`.
 
+Interface web : installez les paquets npm, puis compilez l'interface.
+
+```
+npm ci --ignore-scripts
+npm run build
+```
+
+`npm ci` installe les versions fixées dans `package-lock.json` et n'exécute pas les scripts d'installation des paquets. `npm run build` vérifie les types puis compile l'interface dans `public/build/`, dossier non versionné.
+
 ## Lancement local
 
-Aucun outil en plus : le serveur PHP intégré suffit.
+Le serveur PHP intégré suffit à lancer l'API et l'interface, une fois `npm run build` fait (voir Installation).
 
 ```
 php -S 127.0.0.1:8000 -t public
 ```
 
-L'API répond alors sur `http://127.0.0.1:8000/api/...`. La base doit être lancée et migrée (voir Installation).
+L'API répond alors sur `http://127.0.0.1:8000/api/...`. L'interface web est sur `http://127.0.0.1:8000/`. La base doit être lancée et migrée (voir Installation).
+
+Pour modifier l'interface, lancez `npm run dev` dans un autre terminal. Il recompile `public/build/` à chaque modification. La page ne se recharge pas seule : rechargez-la à la main.
+
+## Interface web
+
+Les écrans sont servis par le même serveur que l'API, à ces adresses :
+
+| Adresse | Écran |
+|---|---|
+| `/` | Accueil |
+| `/inscription` | Inscription |
+| `/connexion` | Connexion |
+| `/taches` | Liste des tâches, avec filtre par statut et pages |
+| `/taches/nouvelle` | Création d'une tâche |
+| `/taches/{id}` | Modification d'une tâche |
+| `/compte` | Compte, avec suppression du compte |
+
+Une autre adresse répond 404.
+
+La connexion reste active quand on recharge la page dans le même onglet, pendant une heure au plus. Dans un nouvel onglet, ou après avoir fermé le navigateur, il faut se reconnecter.
+
+Navigateurs visés : les deux dernières versions de Chrome, Edge, Firefox et Safari. Seul Chrome est testé automatiquement (voir Tests).
 
 ## Routes
 
@@ -239,6 +275,20 @@ Les autres codes :
   - qui détient un jeton volé peut bloquer la suppression une minute à la fois, jusqu'à l'expiration du jeton (une heure) ;
   - si la suppression répond `500` (rare : le second essai a aussi échoué), reconnectez-vous ou réessayez. En cas d'interblocage, l'instruction est annulée : le compte existe toujours.
 
+### Interface web
+
+Trois limites acceptées par la cliente (ADR 004, section 5) :
+
+- Onglet dupliqué ou rouvert : certains navigateurs copient la session dans le nouvel onglet ou la restaurent. Elle reste valable jusqu'à une heure. Sur un appareil partagé, déconnectez-vous.
+- Déconnexion sans réseau : l'appareil oublie le jeton, mais le serveur l'accepte jusqu'à son expiration.
+- Coupure pendant une création : la tâche a pu être enregistrée. Réessayer peut la créer une seconde fois, l'API ne l'empêche pas.
+
+Autres points :
+
+- Les fichiers de `public/build/` sont servis par `php -S` sans en-têtes de sécurité ni règle de cache. Les en-têtes ne sont posés que sur la page HTML.
+- Avant tout autre serveur que ce serveur local, il faut `APP_ENV=prod` et `APP_DEBUG=0`, reposer les en-têtes (y compris sur `/build/`), ajouter HTTPS et renvoyer les adresses inconnues vers `index.php`.
+- Ces contrôles ne sont pas automatisés, et ne sont pas tous faits : lecteur d'écran, Firefox, Safari, téléphone réel.
+
 ## Tests
 
 ```
@@ -246,6 +296,17 @@ php bin/phpunit
 ```
 
 Les tests utilisent la base `pilote_test`, jamais `pilote`. Avant chaque lancement, ils suppriment puis recréent le schéma de `pilote_test` avec les migrations. Ils ont donc besoin de MySQL lancé (voir Installation).
+
+Tests de l'interface web (Playwright) :
+
+```
+npm run build
+npm run test:web
+```
+
+`npm run test:web` vérifie d'abord les types des tests, puis lance Playwright avec le Chrome déjà installé sur le poste : aucun navigateur n'est téléchargé. Playwright lance un serveur sur `127.0.0.1:8001` en environnement `test`. Avant les tests, il vérifie que `/_error/500` répond 404 (cette route n'existe qu'en développement) et s'arrête sinon. Un parcours utilise la vraie API et la base `pilote_test`.
+
+Ne lancez pas `npm run test:web` en même temps que `php bin/phpunit` : les deux utilisent `pilote_test`.
 
 ## Arrêt
 

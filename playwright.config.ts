@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Le serveur de test est lancé ici ; `npm run build` est lancé avant par le script.
+// Le serveur de test est lancé ici. Lancer `npm run build` avant : les tests utilisent public/build/.
 // variables_order=EGPCS : sans lui, php -S peut ignorer APP_ENV et utiliser la base de développement (ADR 004, essai 4).
 const PORT = 8001;
 
