@@ -36,7 +36,7 @@ Le DTO ne reprend pas les règles de longueur de l'inscription : un mot de passe
 - *Création de tâche ou connexion déjà authentifiée* : si son `INSERT` passe avant, la cascade efface la ligne ; s'il passe après, la clé étrangère le refuse (essais 2 et 3). Rien ne survit. Dans le second cas, la réponse est un **500** générique de `ApiExceptionListener`, pas un 401. Accepté : fenêtre très courte, compte déjà supprimé, aucune donnée écrite.
 - *Modification de tâche* : elle peut répondre 200 sans rien enregistrer. *Lecture* : liste vide ou 404.
 - *Toute requête authentifiée après la suppression* : 401 (CA41).
-- *Connexion de n'importe quel utilisateur* : elle purge les jetons expirés, et peut croiser la suppression en verrouillant les mêmes lignes dans un autre ordre. MySQL annule alors l'une des deux (erreur 1213, reproduite par un essai synchronisé : essai 7). La connexion ignore cet échec de purge, la suivante la refera ; la suppression est réessayée une fois. Un second échec donne un 500, et le compte existe toujours.
+- *Connexion de n'importe quel utilisateur* : elle purge les jetons expirés, et peut croiser la suppression en verrouillant les mêmes lignes dans un autre ordre. MySQL annule alors l'une des deux (erreur 1213, reproduite par un essai synchronisé : essai 7). La connexion ignore cet échec de purge, la suivante la refera ; la suppression est réessayée une fois. Un second échec donne un 500, et le compte existe toujours. Ce second échec a été observé quand les deux requêtes parcourent les jetons en sens opposés (essai 9), pas dans l'ordre normal (essai 10) : les jetons durent tous une heure, donc ils expirent dans l'ordre de leur création. Accepté par la cliente le 2026-12-17 : cas rare, rien n'est perdu, il suffit de recommencer.
 
 ## 4. Alternatives écartées
 
@@ -72,6 +72,9 @@ Le DTO ne reprend pas les règles de longueur de l'inscription : un mot de passe
 | 5 | `cache:pool:prune` traite les compteurs | `cache.rate_limiter` est bien nettoyé |
 | 6 | Journal binaire de MySQL | Actif, lignes complètes, gardé 30 jours |
 | 7 | Suppression et purge au même instant (trouvé à la relecture) | Interblocage dans 4 essais sur 8 ; la purge est annulée, le compte est supprimé |
+| 8 | Par l'API, croisement forcé par un verrou tiers, 6 tours | Connexion : 500 avant la correction, 200 après, 6 fois sur 6 |
+| 9 | Par l'API, 10 000 jetons expirés parcourus en sens opposés | Avant, sur 25 tours : 5 connexions et 6 suppressions en 500. Après, sur 50 tours : aucune connexion, 7 suppressions en 500 (second interblocage) |
+| 10 | Par l'API, jetons dans l'ordre normal, 25 tours | Aucune erreur, avant comme après |
 
 **Si la cliente choisit autrement** (questions de la section 5 de la spécification)
 
