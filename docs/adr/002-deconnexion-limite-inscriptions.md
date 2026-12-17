@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé. La spécification n'est pas encore validée : ce plan suit les hypothèses recommandées de sa section 5.
+Accepté par la cliente le 2026-12-17. Ce plan suit les hypothèses recommandées de sa section 5.
 
 ## 2. Contexte
 
@@ -36,7 +36,7 @@ Spécification : [002-deconnexion-limite-inscriptions.md](../specs/002-deconnexi
 ## 5. Conséquences
 
 - **Avantages** : peu de code, mécanismes déjà en place, une seule ligne à modifier pour changer la limite.
-- **Fenêtre fixe** : une origine peut faire 4 tentatives en fin de fenêtre puis 5 au début de la suivante. CA31 est donc garanti par heure ouverte à la première tentative, pas sur toute heure glissante. À faire confirmer par la cliente.
+- **Fenêtre fixe** : une origine peut faire 4 tentatives en fin de fenêtre puis 5 au début de la suivante. CA31 est donc garanti par heure ouverte à la première tentative, pas sur toute heure glissante. Accepté par la cliente.
 - **Sans verrou** : lecture et écriture du compteur ne sont pas atomiques ; des requêtes simultanées peuvent dépasser 5. Même limite que la connexion aujourd'hui. Avant une ouverture au public : `symfony/lock`, repris automatiquement par le limiteur une fois activé.
 - **Proxy** : sans proxy de confiance, `X-Forwarded-For` est ignoré, donc on ne peut pas falsifier son origine. Mais derrière un proxy, tous les visiteurs partageraient une seule adresse, donc 5 inscriptions par heure au total. Avant un tel déploiement, définir `SYMFONY_TRUSTED_PROXIES` et `SYMFONY_TRUSTED_HEADERS`, lues nativement par Symfony 7.4, avec l'adresse exacte du proxy.
 - **Adresses** : un réseau partagé partage la limite ; un abuseur en IPv6 change facilement d'adresse. Accepté pour le pilote (section 5, question 3).
@@ -58,7 +58,7 @@ La question 8 ne change pas ce plan.
 
 ## 6. Tâches
 
-À commencer après validation de la spécification, dans cet ordre. Les tâches 1 et 2 se terminent avec `php bin/phpunit` et `php bin/console lint:container` au vert.
+À faire dans cet ordre. Les tâches 1 et 2 se terminent avec `php bin/phpunit` et `php bin/console lint:container` au vert.
 
 | N° | Rôle | Fichiers | CA | Critère de fin |
 |---|---|---|---|---|
