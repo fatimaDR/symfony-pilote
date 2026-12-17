@@ -17,7 +17,7 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     services:
       mysql:
@@ -56,13 +56,33 @@ jobs:
       - name: Installer les dépendances
         run: composer install --no-interaction --no-progress --prefer-dist
 
+      # Node 26.13.0 : version exacte. Le cache npm vient de l'option de setup-node (package-lock.json).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.0'
+          cache: npm
+
+      # --ignore-scripts : aucun script d'installation des paquets n'est exécuté.
+      - name: Installer les paquets npm
+        run: npm ci --ignore-scripts
+
+      - name: Compiler l'interface
+        run: npm run build
+
       - name: Vérifier la configuration
         run: |
           php bin/console lint:yaml config compose.yaml .github
           php bin/console lint:container
 
+      # PHPUnit d'abord : il recrée le schéma de pilote_test, que le parcours réel utilise ensuite.
+      # Ne jamais lancer les deux en parallèle.
       - name: Lancer les tests
         run: php bin/phpunit
 
       - name: Vérifier le schéma de la base
         run: php bin/console doctrine:schema:validate --env=test
+
+      # Types des tests, puis Playwright avec Google Chrome préinstallé sur ubuntu-latest (aucun navigateur téléchargé).
+      # Le serveur de test hérite de APP_SECRET et DATABASE_URL du job. Aucun artefact conservé : le dépôt est public.
+      - name: Lancer les tests web
+        run: npm run test:web

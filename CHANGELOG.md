@@ -4,6 +4,10 @@
 
 ### Ajouté
 
+- Interface web en React et TypeScript, compilée par Vite (ADR 004) : inscription, connexion, liste des tâches avec filtre et pages, création, modification, suppression avec confirmation, déconnexion, suppression du compte. Écrans : `/`, `/inscription`, `/connexion`, `/taches`, `/taches/nouvelle`, `/taches/{id}`, `/compte`. La connexion reste active au rechargement dans le même onglet, une heure au plus.
+- Page de l'interface servie par Symfony (`WebAppController`) aux adresses listées ci-dessus, sur le même serveur que l'API ; une autre adresse répond 404.
+- Tests web Playwright (`npm run test:web`), dans Chrome installé, avec un parcours sur la vraie API et la base `pilote_test`.
+- Audit des paquets npm (`npm audit`) dans le workflow `securite.yml`.
 - Inscription : `POST /api/register` (CA1 à CA3).
 - Connexion par jeton opaque : `POST /api/login` renvoie un jeton Bearer valable une heure, dont seule l'empreinte SHA-256 est stockée (CA4, CA5).
 - Limitation des connexions : 5 échecs par minute pour un couple e-mail et IP, 25 par minute pour une IP, puis 429 avec `Retry-After`.
@@ -24,8 +28,13 @@
 - Paquet `symfony/rate-limiter` (pour la limitation des connexions et des inscriptions).
 - Contrôles de sécurité sur GitHub, à chaque pull request et chaque lundi : failles connues des paquets et recherche de secrets.
 
+### Modifié
+
+- Le job CI `tests` installe Node 26.13.0, lance `npm ci --ignore-scripts`, `npm run build`, puis `npm run test:web` après PHPUnit. Le nom du job ne change pas.
+
 ### Sécurité
 
+- La page de l'interface envoie une politique CSP restrictive, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store`.
 - Un jeton n'est jamais stocké en clair : seule son empreinte SHA-256 est en base.
 - Les échecs d'authentification donnent la même réponse 401, quelle qu'en soit la cause (compte inconnu, mauvais mot de passe, jeton absent, inconnu ou expiré).
 - Les réponses de connexion et de jeton portent `Cache-Control: no-store`.
