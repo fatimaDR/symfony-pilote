@@ -94,13 +94,13 @@ Le parcours réel doit tourner en environnement `test`. Or `php -S` peut ignorer
 - **Autre serveur plus tard** : reposer les en-têtes, y compris sur `/build/`, ajouter HTTPS, et renvoyer les adresses inconnues vers `index.php`. Les noms fixes demanderont une règle de cache.
 - **Maintenance** : `npm audit` s'ajoute à `composer audit`. `php -S` reste un serveur local.
 
-**À vérifier par un essai.** Les essais 1 (avec des fichiers fictifs) et 4 ont été faits le 2026-12-17 ; les autres demandent les paquets ou l'interface.
+**À vérifier par un essai.** Les essais 1 (avec des fichiers fictifs), 2, 3 et 4 ont été faits le 2026-12-17 ; les autres demandent l'interface.
 
 | N° | Affirmation | Commande | Résultat attendu |
 |---|---|---|---|
 | 1 | `php -S` sert page et fichiers | `curl.exe -i` sur `/taches/12`, `/build/app.js`, `/build/absent.js` | 200 HTML avec CSP ; 200 avec un type JavaScript ; 404. **Confirmé**, sauf la CSP, à contrôler avec le vrai contrôleur |
-| 2 | Vite 8 compile le JSX sans plugin, TypeScript 7 accepte les types React | `npm run build` | Succès ; `public/build/` ne contient que `app.js` et `app.css` |
-| 3 | Playwright utilise Chrome installé | `npx playwright test`, sans `playwright install` | Les tests démarrent, rien n'est téléchargé |
+| 2 | Vite 8 compile le JSX sans plugin, TypeScript 7 accepte les types React | `npm run build` | Succès ; `public/build/` ne contient que `app.js` et `app.css`. **Confirmé**, avec `types: ["vite/client"]` pour l'import du CSS |
+| 3 | Playwright utilise Chrome installé | `npx playwright test`, sans `playwright install` | Les tests démarrent, rien n'est téléchargé. **Confirmé** (Chrome 158) |
 | 4 | Le serveur de test est bien en `test` | Serveur lancé comme ci-dessus, puis `curl.exe -i http://127.0.0.1:8001/_error/500` | 404 (500 en développement) ; **avant tout parcours réel**. **Confirmé** : 404 avec `variables_order=EGPCS`, 500 sans, malgré `APP_ENV=test` |
 | 5 | React respecte la CSP | Ouvrir chaque écran, console ouverte | Aucune violation |
 | 6 | Onglet dupliqué, rouvert, session restaurée | À la main dans Chrome, Edge et Firefox | Noter où la session est copiée |

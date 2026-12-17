@@ -17,3 +17,9 @@
 /phpunit.xml
 /.phpunit.cache/
 ###< phpunit/phpunit ###
+
+# Interface web
+/node_modules/
+/public/build/
+/test-results/
+/playwright-report/
