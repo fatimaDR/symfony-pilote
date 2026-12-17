@@ -13,9 +13,13 @@ export interface Session {
 export type SessionNotice = 'expired' | 'deleted';
 
 const listeners = new Set<() => void>();
-let current: Session | null = readStored();
 let notice: SessionNotice | null = null;
 let requestedPath: string | null = null;
+// Après une déconnexion volontaire, aucune adresse n'est gardée avant la prochaine connexion.
+let requestedPathBlocked = false;
+// Dernière adresse de liste (filtre et page), pour y revenir depuis un formulaire.
+let lastListPath: string | null = null;
+let current: Session | null = readStored();
 
 function getStorage(): Storage | null {
   try {
@@ -61,6 +65,9 @@ function readStored(): Session | null {
     if (session !== null && session.expiresAt > Date.now()) {
       return session;
     }
+    if (session !== null) {
+      notice = 'expired'; // session dépassée au chargement : on le dit à l'utilisateur
+    }
     storage.removeItem(STORAGE_KEY);
   } catch {
     // stockage inutilisable : on continue sans lui
@@ -87,6 +94,7 @@ export function getSession(): Session | null {
 export function saveSession(token: string, expiresInSeconds: number): void {
   current = { token, expiresAt: Date.now() + expiresInSeconds * 1000 };
   notice = null;
+  requestedPathBlocked = false;
   try {
     getStorage()?.setItem(STORAGE_KEY, JSON.stringify(current));
   } catch {
@@ -99,6 +107,10 @@ export function saveSession(token: string, expiresInSeconds: number): void {
 export function clearSession(reason?: SessionNotice): void {
   current = null;
   notice = reason ?? null;
+  lastListPath = null;
+  if (reason === 'deleted') {
+    requestedPath = null;
+  }
   try {
     getStorage()?.removeItem(STORAGE_KEY);
   } catch {
@@ -119,6 +131,7 @@ export function syncSession(): void {
   const stored = readStored();
   if (stored?.token !== current?.token || stored?.expiresAt !== current?.expiresAt) {
     current = stored;
+    lastListPath = null;
     emit();
   }
 }
@@ -134,9 +147,23 @@ export function clearNotice(): void {
   }
 }
 
-/** Garde en mémoire l'adresse demandée avant la connexion (jamais dans l'URL). */
-export function setRequestedPath(path: string): void {
-  requestedPath = path;
+/** Garde en mémoire l'adresse demandée avant la connexion (jamais dans l'URL) ; null l'oublie. */
+export function setRequestedPath(path: string | null): void {
+  requestedPath = requestedPathBlocked ? null : path;
+}
+
+/** Déconnexion volontaire : oublie l'adresse et n'en garde plus avant la prochaine connexion. */
+export function blockRequestedPath(): void {
+  requestedPath = null;
+  requestedPathBlocked = true;
+}
+
+export function getLastListPath(): string | null {
+  return lastListPath;
+}
+
+export function setLastListPath(path: string): void {
+  lastListPath = path;
 }
 
 /** Rend l'adresse gardée et l'oublie. */

@@ -1,0 +1,156 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { createTask, updateTask } from '../api';
+import { navigate, PATHS } from '../router';
+import { getLastListPath } from '../session';
+import { TASK_PRIORITIES, TASK_STATUSES, toStatus, type Task, type TaskInput } from '../types';
+import { Alert } from './Alert';
+import { Field } from './Field';
+import { errorsFromFailure, NO_ERRORS, type FormErrors } from './formErrors';
+import { PRIORITY_LABELS, STATUS_LABELS, toPriority } from './labels';
+import { useFocusFirstError, useSubmit } from './useSubmit';
+
+const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate'] as const;
+// Texte de TaskInput.php, pour une date incomplète que le navigateur rend comme une valeur vide.
+// Texte de TaskInput.php pour un titre vide.
+const EMPTY_TITLE = 'Le titre ne doit pas être vide.';
+const BAD_DATE = "L'échéance doit être une date réelle au format AAAA-MM-JJ.";
+
+interface TaskEditorProps {
+  /** null pour une création. */
+  task: Task | null;
+  /** Appelé si l'API répond 404 à l'enregistrement. */
+  onMissing: () => void;
+}
+
+/** Mêmes champs en création et en modification. */
+export function TaskEditor({ task, onMissing }: TaskEditorProps) {
+  const [title, setTitle] = useState(task?.title ?? '');
+  const [description, setDescription] = useState(task?.description ?? '');
+  const [status, setStatus] = useState(task?.status ?? 'a_faire');
+  const [priority, setPriority] = useState(task?.priority ?? 'normale');
+  const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
+  const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
+  const [attempt, setAttempt] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
+  const dateInput = useRef<HTMLInputElement>(null);
+  const { busy, submit } = useSubmit();
+  useFocusFirstError(form, attempt);
+
+  function refuse(next: FormErrors) {
+    setErrors(next);
+    setAttempt((value) => value + 1);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrors(NO_ERRORS);
+    void submit(async (signal) => {
+      const missing: Record<string, string> = {};
+      if (title.trim() === '') {
+        missing.title = EMPTY_TITLE;
+      }
+      if (dateInput.current?.validity.badInput === true) {
+        missing.dueDate = BAD_DATE;
+      }
+      if (Object.keys(missing).length > 0) {
+        refuse({ fields: missing, general: null });
+        return;
+      }
+      const input: TaskInput = {
+        title,
+        description: description.trim() === '' ? null : description,
+        status,
+        priority,
+        dueDate: dueDate === '' ? null : dueDate,
+      };
+      const result = task === null ? await createTask(input, signal) : await updateTask(task.id, input, signal);
+      if (result.kind === 'ok') {
+        // Création : liste de départ. Modification : liste telle qu'on l'a quittée (filtre et page).
+        navigate(task === null ? PATHS.tasks : (getLastListPath() ?? PATHS.tasks), { replace: true });
+      } else if (result.kind === 'not-found') {
+        onMissing();
+      } else if (result.kind !== 'aborted') {
+        refuse(errorsFromFailure(result, FIELDS));
+      }
+    });
+  }
+
+  return (
+    <form ref={form} noValidate onSubmit={handleSubmit}>
+      {errors.general !== null && <Alert tone="error">{errors.general}</Alert>}
+      <Field id="title" label="Titre" error={errors.fields.title}>
+        {(control) => (
+          <input {...control} type="text" name="title" value={title} onChange={(event) => setTitle(event.target.value)} />
+        )}
+      </Field>
+      <Field id="description" label="Description (facultative)" error={errors.fields.description}>
+        {(control) => (
+          <textarea
+            {...control}
+            name="description"
+            rows={5}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field id="status" label="Statut" error={errors.fields.status}>
+        {(control) => (
+          <select
+            {...control}
+            name="status"
+            value={status}
+            onChange={(event) => setStatus(toStatus(event.target.value) ?? status)}
+          >
+            {TASK_STATUSES.map((value) => (
+              <option key={value} value={value}>
+                {STATUS_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field id="priority" label="Priorité" error={errors.fields.priority}>
+        {(control) => (
+          <select
+            {...control}
+            name="priority"
+            value={priority}
+            onChange={(event) => setPriority(toPriority(event.target.value) ?? priority)}
+          >
+            {TASK_PRIORITIES.map((value) => (
+              <option key={value} value={value}>
+                {PRIORITY_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field id="dueDate" label="Échéance (facultative)" error={errors.fields.dueDate}>
+        {(control) => (
+          <input
+            {...control}
+            ref={dateInput}
+            type="date"
+            name="dueDate"
+            value={dueDate}
+            onChange={(event) => setDueDate(event.target.value)}
+          />
+        )}
+      </Field>
+      <div className="actions">
+        <button type="submit" className="button" disabled={busy}>
+          {busy ? 'Enregistrement…' : task === null ? 'Créer la tâche' : 'Enregistrer'}
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={busy}
+          onClick={() => navigate(getLastListPath() ?? PATHS.tasks)}
+        >
+          Annuler
+        </button>
+      </div>
+    </form>
+  );
+}

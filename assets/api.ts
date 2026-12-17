@@ -1,7 +1,7 @@
 // Client HTTP : seul point d'appel à fetch. Aucun corps brut ni jeton dans un
 // message ou la console.
 
-import { clearSession, expireSession, getSession, saveSession } from './session';
+import { blockRequestedPath, clearSession, expireSession, getSession, saveSession } from './session';
 import {
   TASK_PRIORITIES,
   toStatus,
@@ -38,6 +38,7 @@ interface RequestOptions {
   body?: unknown;
   token?: string;
   signal?: AbortSignal;
+  keepalive?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -173,6 +174,7 @@ async function request<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       cache: 'no-store',
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch {
     return options.signal?.aborted === true ? { kind: 'aborted' } : { kind: 'unreachable' };
@@ -226,8 +228,10 @@ export async function login(
 export function logout(): void {
   const session = getSession();
   clearSession();
+  blockRequestedPath();
   if (session !== null) {
-    void request({ method: 'POST', path: '/api/logout', token: session.token }, readNothing);
+    // keepalive : la requête part même si la page est quittée aussitôt.
+    void request({ method: 'POST', path: '/api/logout', token: session.token, keepalive: true }, readNothing);
   }
 }
 

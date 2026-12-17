@@ -19,6 +19,8 @@ export type Route =
   | { name: 'tasks'; status: TaskStatus | null; page: number }
   | { name: 'new-task' }
   | { name: 'task'; id: number }
+  /** /taches/0 ou numéro hors limites : la page existe, la tâche non. */
+  | { name: 'missing-task' }
   | { name: 'not-found' };
 
 export function taskPath(id: number): string {
@@ -67,9 +69,12 @@ function parseRoute(pathname: string, search: string): Route {
       };
     }
   }
-  const match = /^\/taches\/([1-9]\d*)$/.exec(pathname);
-  const id = match?.[1] === undefined ? NaN : Number(match[1]);
-  return Number.isSafeInteger(id) ? { name: 'task', id } : { name: 'not-found' };
+  const match = /^\/taches\/(\d+)$/.exec(pathname);
+  if (match?.[1] === undefined) {
+    return { name: 'not-found' };
+  }
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? { name: 'task', id } : { name: 'missing-task' };
 }
 
 const listeners = new Set<() => void>();
@@ -97,7 +102,10 @@ export function subscribe(listener: () => void): () => void {
 
 /** Change d'adresse sans recharger ; replace remplace l'entrée d'historique. */
 export function navigate(path: string, options: { replace?: boolean } = {}): void {
-  if (options.replace === true) {
+  const target = new URL(path, window.location.origin);
+  if (target.pathname + target.search === window.location.pathname + window.location.search) {
+    // Même adresse : pas de nouvelle entrée d'historique.
+  } else if (options.replace === true) {
     window.history.replaceState(null, '', path);
   } else {
     window.history.pushState(null, '', path);

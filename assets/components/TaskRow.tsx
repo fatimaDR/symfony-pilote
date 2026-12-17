@@ -1,0 +1,39 @@
+import { taskPath } from '../router';
+import type { Task } from '../types';
+import { formatDueDate, PRIORITY_LABELS, STATUS_LABELS } from './labels';
+import { Link } from './Link';
+
+export function TaskRow({ task, onDelete }: { task: Task; onDelete: (task: Task) => void }) {
+  return (
+    <li className="task">
+      <h3 className="task-title">{task.title}</h3>
+      <dl className="task-meta">
+        <div>
+          <dt>Statut</dt>
+          <dd>{STATUS_LABELS[task.status]}</dd>
+        </div>
+        <div>
+          <dt>Priorité</dt>
+          <dd>{PRIORITY_LABELS[task.priority]}</dd>
+        </div>
+        <div>
+          <dt>Échéance</dt>
+          <dd>{task.dueDate === null ? 'Aucune' : formatDueDate(task.dueDate)}</dd>
+        </div>
+      </dl>
+      <div className="actions">
+        <Link to={taskPath(task.id)} className="button button-secondary" aria-label={`Modifier la tâche ${task.title}`}>
+          Modifier
+        </Link>
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-label={`Supprimer la tâche ${task.title}`}
+          onClick={() => onDelete(task)}
+        >
+          Supprimer
+        </button>
+      </div>
+    </li>
+  );
+}
