@@ -4,6 +4,8 @@ API de gestion des tâches personnelles, où chaque utilisateur organise son tra
 
 Les spécifications et la décision d'architecture sont dans `docs/specs/001-gestion-taches.md` et `docs/adr/001-api-gestion-taches.md`.
 
+La déconnexion et la limitation des inscriptions sont décrites dans la [spécification 002](docs/specs/002-deconnexion-limite-inscriptions.md) et dans l'[ADR 002](docs/adr/002-deconnexion-limite-inscriptions.md).
+
 ## Prérequis
 
 - PHP 8.4 avec les extensions `intl`, `mbstring`, `pdo_mysql` et `zip`
@@ -37,8 +39,9 @@ L'API répond alors sur `http://127.0.0.1:8000/api/...`. La base doit être lanc
 
 | Méthode | Chemin | Accès | Succès | Erreurs possibles |
 |---|---|---|---|---|
-| POST | `/api/register` | Public | 201 | 400, 415, 422 |
+| POST | `/api/register` | Public | 201 | 400, 415, 422, 429 |
 | POST | `/api/login` | Public | 200 | 400, 401, 429 |
+| POST | `/api/logout` | Jeton | 204 | 401 |
 | GET | `/api/tasks` | Jeton | 200 | 401, 422 |
 | POST | `/api/tasks` | Jeton | 201 (+ `Location`) | 400, 401, 415, 422 |
 | GET | `/api/tasks/{id}` | Jeton | 200 | 401, 404 |
@@ -71,6 +74,8 @@ Réponse, `201 Created` :
 
 Le mot de passe n'est jamais renvoyé. L'e-mail est enregistré en minuscules. Le mot de passe fait au moins 12 caractères et 72 octets au plus.
 
+Limite : 5 tentatives par heure et par adresse IP. Toutes les tentatives comptent, y compris celles qui sont refusées (400, 415, 422). L'heure commence à la première tentative. Une fois la limite atteinte, la réponse est `429 Too Many Requests` avec l'en-tête `Retry-After` (délai en secondes) et un corps `application/problem+json` qui dit « trop de requêtes » sans détail sur les données envoyées. Une réponse 429 n'est pas comptée, donc insister ne prolonge pas le blocage.
+
 ### Connexion
 
 Requête :
@@ -90,6 +95,22 @@ Réponse, `200 OK` :
 ```
 
 Le jeton est valable une heure. Il est renvoyé une seule fois : la base ne garde que son empreinte SHA-256. Il n'existe pas de route pour le renouveler : il faut se reconnecter.
+
+### Déconnexion
+
+Ferme le jeton présenté dans l'en-tête `Authorization`. Les autres jetons du même compte, et ceux des autres comptes, restent valables. Pas de corps.
+
+Requête :
+
+```http
+POST /api/logout HTTP/1.1
+Host: 127.0.0.1:8000
+Authorization: Bearer <jeton>
+```
+
+Réponse, `204 No Content`, sans corps.
+
+Un jeton absent, inconnu, mal formé, expiré ou déjà fermé donne `401` (même réponse que pour les autres routes protégées). Pour reprendre la main, il faut se reconnecter avec `/api/login`.
 
 ### Créer une tâche
 
@@ -165,16 +186,21 @@ Erreur de validation, `422 Unprocessable Entity` : la réponse liste chaque cham
 Les autres codes :
 
 - `400` : corps JSON illisible, ou JSON qui n'est pas un objet.
-- `401` : jeton absent, inconnu, mal formé ou expiré, ou identifiants refusés. La réponse est identique dans les deux cas de connexion.
+- `401` : jeton absent, inconnu, mal formé, expiré ou déjà fermé par une déconnexion, ou identifiants refusés. La réponse est identique dans les deux cas de connexion.
 - `404` : tâche inexistante ou appartenant à un autre utilisateur. La réponse est la même dans les deux cas.
 - `415` : corps envoyé sans `Content-Type: application/json`.
-- `429` : trop de tentatives de connexion. L'en-tête `Retry-After` indique le délai en secondes.
+- `429` : trop de tentatives de connexion ou d'inscription. L'en-tête `Retry-After` indique le délai en secondes.
 
 ## Limites connues
 
 - Un message d'inscription révèle qu'un e-mail existe déjà (CA2 le demande). Le temps de réponse à la connexion peut aussi le laisser deviner.
-- L'inscription n'est pas limitée. La connexion l'est : 5 échecs par minute pour un couple e-mail et IP, et 25 tentatives par minute pour une même IP.
-- Pas de déconnexion : un jeton reste valable jusqu'à son expiration.
+- La connexion est limitée à 5 échecs par minute pour un couple e-mail et IP et à 25 tentatives par minute pour une même IP.
+- L'inscription est limitée à 5 tentatives par heure et par IP. Les limites de cette règle :
+  - une origine peut faire 4 tentatives en fin d'heure puis 5 au début de l'heure suivante ;
+  - plusieurs personnes derrière une même adresse partagent la limite ; un abuseur peut changer d'adresse, surtout en IPv6 ;
+  - derrière un proxy, tous les visiteurs auraient une seule adresse. Avant un tel déploiement, il faut définir `SYMFONY_TRUSTED_PROXIES` et `SYMFONY_TRUSTED_HEADERS` avec l'adresse exacte du proxy. Sans cela, `X-Forwarded-For` est ignoré ;
+  - lecture et écriture du compteur ne sont pas atomiques : des requêtes simultanées peuvent dépasser 5 ;
+  - les compteurs sont dans un cache fichier local : ils ne sont pas partagés entre plusieurs serveurs.
 - Pas de plafond du nombre de jetons par utilisateur.
 - HTTPS est obligatoire dès que l'API n'est plus sur le poste local.
 - Les tâches n'ont pas de date de création.

@@ -12,6 +12,7 @@ use App\Service\UserRegistrar;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
@@ -21,12 +22,24 @@ final readonly class RegisterController
         private ValidatorInterface $validator,
         private UserRegistrar $registrar,
         private JsonBodyReader $body,
+        private RateLimiterFactoryInterface $registrationLimiter,
     ) {
     }
 
     #[Route('/api/register', name: 'api_register', methods: ['POST'])]
     public function __invoke(Request $request): Response
     {
+        // Avant toute lecture du corps : chaque tentative compte, et une origine bloquée n'apprend rien.
+        $limit = $this->registrationLimiter->create($request->getClientIp())->consume();
+        if (!$limit->isAccepted()) {
+            $retryAfter = max(1, $limit->getRetryAfter()->getTimestamp() - time());
+
+            return new ProblemResponse(429, null, [], [
+                'Retry-After' => (string) $retryAfter,
+                'Cache-Control' => 'no-store',
+            ]);
+        }
+
         $data = $this->body->read($request);
         if ($data instanceof ProblemResponse) {
             return $data;

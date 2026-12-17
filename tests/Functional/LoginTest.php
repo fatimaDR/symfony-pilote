@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
-use Symfony\Component\Cache\Adapter\AdapterInterface;
-
 /**
  * CA4 à CA6 : connexion, jeton, limitation et accès protégé.
  */
@@ -13,14 +11,6 @@ final class LoginTest extends ApiTestCase
 {
     private const EMAIL = 'alice@example.test';
     private const PASSWORD = 'mot-de-passe-solide';
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $limiterCache = static::getContainer()->get('cache.rate_limiter');
-        self::assertInstanceOf(AdapterInterface::class, $limiterCache);
-        $limiterCache->clear();
-    }
 
     private function assertProblem(int $status): void
     {

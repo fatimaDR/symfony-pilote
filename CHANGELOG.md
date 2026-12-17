@@ -7,6 +7,8 @@
 - Inscription : `POST /api/register` (CA1 à CA3).
 - Connexion par jeton opaque : `POST /api/login` renvoie un jeton Bearer valable une heure, dont seule l'empreinte SHA-256 est stockée (CA4, CA5).
 - Limitation des connexions : 5 échecs par minute pour un couple e-mail et IP, 25 par minute pour une IP, puis 429 avec `Retry-After`.
+- Déconnexion : `POST /api/logout` ferme le seul jeton présenté et répond 204 ; un jeton absent, inconnu, expiré ou déjà fermé donne 401 (CA23 à CA29).
+- Limitation des inscriptions : 5 tentatives par heure et par adresse IP sur `POST /api/register`, toutes comptées (réussies ou refusées), puis 429 avec `Retry-After` et aucun compte créé (CA30 à CA36).
 - Gestion des tâches, réservée aux utilisateurs connectés :
   - `GET /api/tasks`, avec filtre `status` et pagination (20 par page, `total`) ;
   - `POST /api/tasks` ;
@@ -18,7 +20,7 @@
 - Tests fonctionnels (PHPUnit) sur MySQL, dont un parcours complet à deux utilisateurs.
 - Script `bin/preparer-env.php` qui crée les fichiers de configuration locaux avec des mots de passe aléatoires.
 - `compose.yaml` : service MySQL 8.4 sur `127.0.0.1:3307`, avec une base `pilote` et une base `pilote_test`.
-- Paquet `symfony/rate-limiter` (pour la limitation des connexions).
+- Paquet `symfony/rate-limiter` (pour la limitation des connexions et des inscriptions).
 - Contrôles de sécurité sur GitHub, à chaque pull request et chaque lundi : failles connues des paquets et recherche de secrets.
 
 ### Sécurité
