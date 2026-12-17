@@ -19,6 +19,7 @@
 - Script `bin/preparer-env.php` qui crée les fichiers de configuration locaux avec des mots de passe aléatoires.
 - `compose.yaml` : service MySQL 8.4 sur `127.0.0.1:3307`, avec une base `pilote` et une base `pilote_test`.
 - Paquet `symfony/rate-limiter` (pour la limitation des connexions).
+- Contrôles de sécurité sur GitHub, à chaque pull request et chaque lundi : failles connues des paquets et recherche de secrets.
 
 ### Sécurité
 
