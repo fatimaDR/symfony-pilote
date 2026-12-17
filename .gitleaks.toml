@@ -1,0 +1,7 @@
+# Règles par défaut de gitleaks, avec une seule exception.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Mot de passe fictif des exemples du README"
+regexes = ['''^mot-de-passe-long-1$''']
