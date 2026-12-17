@@ -56,9 +56,6 @@ jobs:
       - name: Installer les dépendances
         run: composer install --no-interaction --no-progress --prefer-dist
 
-      - name: Chercher les failles connues
-        run: composer audit
-
       - name: Vérifier la configuration
         run: |
           php bin/console lint:yaml config compose.yaml .github

@@ -1,0 +1,62 @@
+name: Sécurité
+
+# Séparé de « CI » : une faille publiée après coup doit alerter, sans empêcher les tests de se lancer.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Chaque lundi à 05:23 UTC, pour voir les failles publiées entre deux pull requests.
+    - cron: '23 5 * * 1'
+
+# Lecture seule : ce workflow ne modifie rien et n'utilise aucun secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: securite-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: audit des paquets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+
+      # --locked lit composer.lock : aucune installation nécessaire.
+      - name: Chercher les failles connues
+        run: composer audit --locked
+
+  secrets:
+    name: recherche de secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Tout l'historique : un secret supprimé ensuite reste lisible dans Git.
+          fetch-depth: 0
+
+      - name: Télécharger gitleaks et vérifier son empreinte
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact : une valeur trouvée n'est jamais affichée dans le journal public.
+      - name: Chercher des secrets dans l'historique
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .'
