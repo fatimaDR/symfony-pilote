@@ -1,24 +1,30 @@
-# Dépôt public : aucun fichier d'environnement, sauf le modèle sans secret.
-/.env
-/.env.*
-!/.env.dist
+# Dépôt public : aucun fichier d'environnement, à tous les niveaux (backend/, frontend/),
+# sauf les modèles sans secret.
+.env
+.env.*
+!.env.dist
+!.env.example
 
-###> symfony/framework-bundle ###
-/.env.local
-/.env.local.php
-/.env.*.local
-/config/secrets/prod/prod.decrypt.private.php
-/public/bundles/
+# Backend (Symfony)
+/backend/config/secrets/prod/prod.decrypt.private.php
+/backend/public/bundles/
+/backend/var/
+/backend/vendor/
+/backend/phpunit.xml
+/backend/.phpunit.cache/
+
+# Frontend (React, Vite, Playwright)
+/frontend/node_modules/
+/frontend/dist/
+/frontend/dist-test/
+/frontend/test-results/
+/frontend/playwright-report/
+
+# Anciens emplacements, d'avant la séparation (ADR 007) : gardés tant que des copies
+# locales restent à la racine.
 /var/
 /vendor/
-###< symfony/framework-bundle ###
-
-###> phpunit/phpunit ###
-/phpunit.xml
 /.phpunit.cache/
-###< phpunit/phpunit ###
-
-# Interface web
 /node_modules/
 /public/build/
 /test-results/
