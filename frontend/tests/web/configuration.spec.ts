@@ -4,10 +4,13 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { DEFAULT_API_ORIGIN, readApiOrigin, securityHeaders } from '../../config/security.ts';
 import { checkPageHeaders } from './en-tetes';
 
 const API = 'http://127.0.0.1:8001';
+/** Dossier du frontend, quel que soit le dossier courant du lancement. */
+const FRONTEND = resolve(import.meta.dirname, '../..');
 
 function directives(csp: string | undefined): Map<string, string[]> {
   return new Map(
@@ -140,13 +143,51 @@ test.describe("Le contrôle des en-têtes échoue quand il le doit (CA205)", () 
   });
 });
 
+test.describe('Branchement de vite.config.ts (CA201, CA204)', () => {
+  test('server.headers reçoit les en-têtes du mode dev et preview.headers ceux du mode strict, avec l\'origine configurée', async () => {
+    const origin = 'http://127.0.0.1:8123';
+    const previous = process.env.VITE_API_URL;
+    process.env.VITE_API_URL = origin; // la configuration lit d'abord l'environnement du processus
+    try {
+      const factory = (await import('../../vite.config.ts')).default as unknown as (env: { mode: string; command: string }) => {
+        server: { headers: Record<string, string> };
+        preview: { headers: Record<string, string> };
+      };
+      const config = factory({ mode: 'development', command: 'serve' });
+      expect(config.server.headers).toEqual(securityHeaders(origin, 'dev'));
+      expect(config.preview.headers).toEqual(securityHeaders(origin, 'strict'));
+      expect(config.server.headers).not.toEqual(config.preview.headers); // les deux modes diffèrent bien (style-src)
+    } finally {
+      if (previous === undefined) {
+        delete process.env.VITE_API_URL;
+      } else {
+        process.env.VITE_API_URL = previous;
+      }
+    }
+  });
+});
+
 test.describe('Build (CA190, CA191)', () => {
-  test("CA190 : le build de test contient l'adresse de l'API configurée (8001) et aucun appel relatif à /api", () => {
-    const assets = readdirSync('dist-test/assets').filter((name) => name.endsWith('.js'));
+  test("CA190 : le build de test contient l'adresse de l'API configurée (8001) ; aucun chemin /api/ n'est utilisé sans cette origine", () => {
+    const assetsDir = resolve(FRONTEND, 'dist-test/assets');
+    const assets = readdirSync(assetsDir).filter((name) => name.endsWith('.js'));
     expect(assets.length).toBeGreaterThan(0);
-    const code = assets.map((name) => readFileSync(`dist-test/assets/${name}`, 'utf8')).join('\n');
+    const code = assets.map((name) => readFileSync(resolve(assetsDir, name), 'utf8')).join('\n');
     expect(code).toContain(API);
     expect(code).not.toContain('VITE_API_URL');
+    // Chaque chemin /api/ du code est la valeur d'un champ path (ensuite préfixée par l'origine), jamais une adresse passée telle quelle.
+    const apiPaths = [...code.matchAll(/.{6}\/api\//g)].map((match) => match[0]);
+    expect(apiPaths.length).toBeGreaterThan(0);
+    for (const found of apiPaths) {
+      expect(found, `chemin /api/ hors d'un champ path : ${found}`).toMatch(/path:[`'"]\/api\/$/);
+    }
+    // Chaque appel fetch commence par l'origine de l'API ; seul reste le préchargement de modules de Vite (fetch(x.href)).
+    const fetches = [...code.matchAll(/fetch\((.{0,40})/g)].map((match) => match[1] ?? '');
+    expect(fetches.length).toBeGreaterThan(0);
+    for (const argument of fetches) {
+      expect(argument.startsWith(`\`${API}\`+`) || /^\w+\.href,/.test(argument), `fetch sans l'origine de l'API : ${argument}`).toBe(true);
+    }
+    expect(code).not.toMatch(/XMLHttpRequest|sendBeacon|EventSource/);
   });
 
   for (const value of ['ftp://127.0.0.1:8000', '', 'http://127.0.0.1:8000/api', 'pas une adresse']) {
@@ -154,8 +195,8 @@ test.describe('Build (CA190, CA191)', () => {
       let output = '';
       let failed = false;
       try {
-        execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', 'test-results/build-invalide'], {
-          cwd: process.cwd(),
+        execFileSync('node', [resolve(FRONTEND, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', resolve(FRONTEND, 'test-results/build-invalide')], {
+          cwd: FRONTEND,
           encoding: 'utf8',
           env: { ...process.env, VITE_API_URL: value },
           timeout: 60_000,

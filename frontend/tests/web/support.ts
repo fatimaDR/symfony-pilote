@@ -5,9 +5,10 @@
 
 import { expect, test as base, type BrowserContext, type Page, type Route } from '@playwright/test';
 
-/** Origine de la page (aperçu du build de test) et origine de l'API (ADR 007). */
-export const FRONTEND_ORIGIN = 'http://127.0.0.1:4173';
-export const API_ORIGIN = 'http://127.0.0.1:8001';
+import { API_ORIGIN, FRONTEND_ORIGIN } from '../../playwright.commun.config.ts';
+
+/** Origine de la page et origine de l'API (ADR 007) : définies une seule fois, dans la configuration. */
+export { API_ORIGIN, FRONTEND_ORIGIN };
 
 /** En-têtes CORS du backend (nelmio_cors.yaml) pour l'origine du frontend de test. */
 export const CORS_HEADERS: Record<string, string> = {

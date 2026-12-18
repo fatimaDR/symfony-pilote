@@ -2,9 +2,10 @@
 
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { ALICE, API_ORIGIN, expect, FRONTEND_ORIGIN, showNotFoundScreen, signInAs, test } from './support';
 
-const REGISTRY = `${process.cwd()}/../docs/registre-traitements.md`;
+const REGISTRY = resolve(import.meta.dirname, '../../../docs/registre-traitements.md');
 const PRIVACY = '/donnees-personnelles';
 
 /** Puces d'une section « ## titre » du registre, dans l'ordre (jusqu'au prochain titre de niveau 2). */

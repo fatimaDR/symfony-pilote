@@ -6,10 +6,11 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 import { API_ORIGIN, expect, FRONTEND_ORIGIN, withDiagnostics as test } from './support';
 
-/** Le backend est un autre dossier : les commandes de la console s'y exécutent (le test part du dossier frontend). */
-const BACKEND = '../backend';
+/** Le backend est un autre dossier : les commandes de la console s'y exécutent (chemin calculé depuis ce fichier, pas depuis le dossier courant). */
+const BACKEND = resolve(import.meta.dirname, '../../../backend');
 const PASSWORD = 'mot-de-passe-reel-1';
 
 function uniqueEmail(label: string): string {

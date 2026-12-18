@@ -6,17 +6,17 @@ import { ALICE, API_ORIGIN, expect, loginThroughForm, test } from './support';
 
 const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ${API_ORIGIN}; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
-/** Les neuf adresses du CA206 et l'écran qu'elles affichent sans session (CA207, CA54). */
-const SCREENS: [string, string][] = [
-  ['/', ''],
-  ['/connexion', 'Connexion'],
-  ['/inscription', ''],
-  ['/taches', 'Connexion'],
-  ['/taches/nouvelle', 'Connexion'],
-  ['/taches/12', 'Connexion'],
-  ['/compte', 'Connexion'],
-  ['/etiquettes', 'Connexion'],
-  ['/donnees-personnelles', ''],
+/** Les neuf adresses du CA206, le titre exact (h1) de l'écran affiché, et si l'adresse est réservée (CA54 : retour à /connexion sans session). */
+const SCREENS: [string, string, boolean][] = [
+  ['/', 'Accueil', false],
+  ['/connexion', 'Connexion', false],
+  ['/inscription', 'Inscription', false],
+  ['/taches', 'Connexion', true],
+  ['/taches/nouvelle', 'Connexion', true],
+  ['/taches/12', 'Connexion', true],
+  ['/compte', 'Connexion', true],
+  ['/etiquettes', 'Connexion', true],
+  ['/donnees-personnelles', 'Données personnelles', false],
 ];
 
 test.describe('Page servie par l\'aperçu du build', () => {
@@ -34,16 +34,15 @@ test.describe('Page servie par l\'aperçu du build', () => {
     });
   }
 
-  for (const [path, heading] of SCREENS) {
+  for (const [path, heading, reserved] of SCREENS) {
     test(`CA207 : ${path} ouverte directement affiche son écran, avec les en-têtes, sans violation de CSP`, async ({ page }) => {
       const response = await page.goto(path);
       expect(response?.status()).toBe(200);
       expect(response?.headers()['content-security-policy']).toBe(CSP);
-      const title = page.getByRole('heading', { level: 1, ...(heading === '' ? {} : { name: heading }) });
+      const title = page.getByRole('heading', { level: 1, name: heading, exact: true });
       await expect(title).toBeVisible();
-      if (path === '/taches/12') {
-        expect(new URL(page.url()).pathname).toBe('/connexion'); // CA54 : écran réservé, retour à la connexion
-      }
+      const expected = reserved ? '/connexion' : path; // CA54 : adresse réservée sans session, retour à la connexion
+      expect(new URL(page.url()).pathname).toBe(expected);
     });
   }
 

@@ -40,5 +40,5 @@ export const frontendServer = {
   reuseExistingServer: false,
   timeout: 120_000,
   stdout: 'ignore' as const,
-  stderr: 'ignore' as const,
+  stderr: 'pipe' as const, // le message de build qui nomme VITE_API_URL (CA191) doit rester visible
 };
