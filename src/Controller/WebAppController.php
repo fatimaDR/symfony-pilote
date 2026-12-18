@@ -36,6 +36,7 @@ final readonly class WebAppController
     #[Route('/inscription', name: 'web_register', methods: ['GET'])]
     #[Route('/compte', name: 'web_account', methods: ['GET'])]
     #[Route('/donnees-personnelles', name: 'web_personal_data', methods: ['GET'])]
+    #[Route('/etiquettes', name: 'web_labels', methods: ['GET'])]
     #[Route('/taches', name: 'web_tasks', methods: ['GET'])]
     #[Route('/taches/{id}', name: 'web_task', requirements: ['id' => '\d+|nouvelle'], methods: ['GET'])]
     public function __invoke(): Response
