@@ -12,6 +12,8 @@ La suppression de compte est décrite dans la [spécification 003](docs/specs/00
 
 L'interface web est décrite dans la [spécification 004](docs/specs/004-interface-web.md) et dans l'[ADR 004](docs/adr/004-interface-web.md).
 
+La protection des données personnelles (lot 1) est décrite dans la [spécification 005](docs/specs/005-rgpd.md) et dans l'[ADR 005](docs/adr/005-rgpd.md). La section « Données personnelles » plus bas dit ce qui est fait et ce qui reste à faire.
+
 ## Prérequis
 
 - PHP 8.4 avec les extensions `intl`, `mbstring`, `pdo_mysql` et `zip`
@@ -65,7 +67,8 @@ Les écrans sont servis par le même serveur que l'API, à ces adresses :
 | `/taches` | Liste des tâches, avec filtre par statut et pages |
 | `/taches/nouvelle` | Création d'une tâche |
 | `/taches/{id}` | Modification d'une tâche |
-| `/compte` | Compte, avec suppression du compte |
+| `/compte` | Compte, avec téléchargement de ses données et suppression du compte |
+| `/donnees-personnelles` | Données personnelles : texte fixe, accessible sans connexion |
 
 Une autre adresse répond 404.
 
@@ -86,6 +89,7 @@ Navigateurs visés : les deux dernières versions de Chrome, Edge, Firefox et Sa
 | PATCH | `/api/tasks/{id}` | Jeton | 200 | 400, 401, 404, 415, 422 |
 | DELETE | `/api/tasks/{id}` | Jeton | 204 | 401, 404 |
 | POST | `/api/account/delete` | Jeton | 204 | 400, 401, 403, 415, 422, 429 |
+| GET | `/api/account/export` | Jeton | 200 | 401, 429 |
 
 « Jeton » signifie : en-tête `Authorization: Bearer <jeton>`. Le jeton vient de `/api/login`.
 
@@ -174,6 +178,57 @@ Mauvais mot de passe : `403` avec le détail `Mot de passe incorrect.`, et rien 
 
 Limite : 5 tentatives par minute et par compte, quel que soit le jeton ou l'adresse IP utilisés. Comptent les demandes au corps valide, bon ou mauvais mot de passe. Ne comptent pas : les `401` (jeton refusé avant la route), les `400`, `415` et `422`, et les `429` eux-mêmes. La minute commence à la première tentative comptée. Une fois la limite atteinte, même le bon mot de passe reçoit `429 Too Many Requests` avec l'en-tête `Retry-After` (délai en secondes) et `Cache-Control: no-store`. Un autre compte n'est pas bloqué.
 
+### Export des données
+
+Renvoie un fichier JSON avec l'e-mail du compte du jeton et toutes ses tâches. Le compte visé est toujours celui du jeton : aucun paramètre de la requête n'est lu (`?email=` ou `?id=` n'ont aucun effet). Pas de corps.
+
+Requête :
+
+```http
+GET /api/account/export HTTP/1.1
+Host: 127.0.0.1:8000
+Authorization: Bearer <jeton>
+```
+
+Réponse, `200 OK`. Le corps est un JSON indenté, avec les accents non échappés :
+
+```json
+{
+    "exportedAt": "2027-01-15T10:00:00+01:00",
+    "account": {
+        "email": "alice@example.com"
+    },
+    "tasks": [
+        {
+            "id": 1,
+            "title": "Acheter du lait",
+            "description": null,
+            "status": "a_faire",
+            "priority": "haute",
+            "dueDate": "2027-01-31"
+        }
+    ]
+}
+```
+
+- `exportedAt` : date et heure de l'export, au format ISO 8601 avec fuseau.
+- `tasks` : toutes les tâches du compte, de la plus récente à la plus ancienne, sans pagination. Sans tâche, la liste est `[]`.
+- Les champs de chaque tâche sont ceux de la réponse de `GET /api/tasks`. Le mot de passe et les jetons ne sont jamais inclus.
+
+En-têtes de la réponse :
+
+- `Content-Type: application/json; charset=UTF-8`
+- `Content-Disposition: attachment; filename="mes-donnees.json"`
+- `Cache-Control: no-store`
+- `X-Content-Type-Options: nosniff`
+
+Erreurs :
+
+- `401` : jeton absent, inconnu, mal formé, expiré ou déjà fermé. Même réponse que pour les autres routes protégées.
+- `429` : limite atteinte. L'en-tête `Retry-After` indique le délai en secondes, et `Cache-Control: no-store` est présent. Le corps est `application/problem+json` avec le détail « Trop de requêtes, réessayez plus tard. ».
+
+Limite : 5 demandes par heure et par compte. L'heure commence à la première demande. La 6e demande reçoit `429` jusqu'à la fin de l'heure. Une demande refusée en `401` ne compte pas. L'autre compte n'est pas touché.
+
 ### Créer une tâche
 
 Requête :
@@ -252,7 +307,7 @@ Les autres codes :
 - `403` : mot de passe incorrect pour la suppression de compte (`/api/account/delete`). La réponse ne dit rien de plus.
 - `404` : tâche inexistante ou appartenant à un autre utilisateur. La réponse est la même dans les deux cas.
 - `415` : corps envoyé sans `Content-Type: application/json`.
-- `429` : trop de tentatives de connexion, d'inscription ou de suppression de compte. L'en-tête `Retry-After` indique le délai en secondes.
+- `429` : trop de tentatives de connexion, d'inscription, de suppression de compte ou d'export. L'en-tête `Retry-After` indique le délai en secondes.
 
 ## Limites connues
 
@@ -268,9 +323,15 @@ Les autres codes :
 - HTTPS est obligatoire dès que l'API n'est plus sur le poste local.
 - Les tâches n'ont pas de date de création.
 - La migration n'a pas de retour arrière (`down()` est refusé) : une correction passe par une nouvelle migration.
-- Le projet n'utilise que des comptes fictifs ; le RGPD reste à traiter avant une ouverture au public.
+- Le projet n'utilise que des comptes fictifs. Avant toute ouverture au public, il reste à faire (lot 2) :
+  - planifier `app:purge-expired` toutes les heures chez l'hébergeur, et prouver que la tâche tourne ;
+  - traiter les comptes inactifs et la prévenance des personnes concernées ;
+  - fixer la durée des journaux chez l'hébergeur ;
+  - passer en production (HTTPS, en-têtes, `APP_ENV=prod`) ;
+  - retirer les textes « À compléter par la cliente » de la page et du registre.
+- Export des données : toutes les tâches du compte sont chargées en mémoire d'un coup, sans pagination.
 - Suppression de compte :
-  - le journal binaire MySQL peut garder les lignes supprimées (e-mail et mot de passe haché compris) pendant 30 jours par défaut, et les sauvegardes ne sont pas effacées par la suppression ;
+  - les sauvegardes ne sont pas effacées par la suppression ;
   - le compteur de tentatives n'est pas atomique : des requêtes simultanées peuvent dépasser 5 essais ;
   - qui détient un jeton volé peut bloquer la suppression une minute à la fois, jusqu'à l'expiration du jeton (une heure) ;
   - si la suppression répond `500` (rare : le second essai a aussi échoué), reconnectez-vous ou réessayez. En cas d'interblocage, l'instruction est annulée : le compte existe toujours.
@@ -288,6 +349,72 @@ Autres points :
 - Les fichiers de `public/build/` sont servis par `php -S` sans en-têtes de sécurité ni règle de cache. Les en-têtes ne sont posés que sur la page HTML.
 - Avant tout autre serveur que ce serveur local, il faut `APP_ENV=prod` et `APP_DEBUG=0`, reposer les en-têtes (y compris sur `/build/`), ajouter HTTPS et renvoyer les adresses inconnues vers `index.php`.
 - Ces contrôles ne sont pas automatisés, et ne sont pas tous faits : lecteur d'écran, Firefox, Safari, téléphone réel.
+
+## Données personnelles
+
+Cette section résume le lot 1 de la [spécification 005](docs/specs/005-rgpd.md). Les points qui restent sont dans « Limites connues ».
+
+### Page et registre
+
+- La page `/donnees-personnelles` est accessible sans connexion. Elle est liée depuis le pied de page et juste après le formulaire d'inscription.
+- Le responsable, le contact, l'hébergeur, les destinataires et la base légale sont marqués « À compléter par la cliente ». Ces textes sont à remplir, puis à relire par une personne compétente, avant toute ouverture au public.
+- Le registre `docs/registre-traitements.md` contient les listes « Données traitées » et « Durées de conservation ». La page reprend les mêmes puces. Le test `tests/web/donnees-personnelles.spec.ts` lit le registre, compare les deux listes à la page et échoue en cas d'écart. Il tourne avec `npm run test:web`.
+
+### Purge des données expirées
+
+La commande suivante :
+
+```
+php bin/console app:purge-expired
+```
+
+- supprime de la table `access_token` les jetons de connexion expirés ;
+- retire du stockage du cache `cache.rate_limiter` les compteurs de limitation expirés.
+
+Elle affiche le nombre de jetons supprimés, sans donnée personnelle. Son code de sortie est `0` en cas de succès et `1` si le retrait des compteurs échoue.
+
+Il faut la lancer **toutes les heures**. Sinon, les durées de 24 heures indiquées dans le registre ne sont pas tenues. La planification chez l'hébergeur n'est pas faite (lot 2). En local, on peut utiliser le Planificateur de tâches Windows ou cron. Exemple de ligne cron, à lancer à la minute 0 de chaque heure :
+
+```
+0 * * * * cd /chemin/vers/symfony-pilote && php bin/console app:purge-expired --no-interaction >/dev/null 2>&1
+```
+
+Adaptez le chemin et le binaire `php` à l'hébergeur. Avec cette ligne, une erreur n'est visible nulle part : vérifiez de temps en temps que les jetons expirés disparaissent.
+
+### APP_SECRET
+
+- Les compteurs de l'inscription sont indexés par une empreinte HMAC de l'adresse IP, calculée avec `APP_SECRET` (`src/Http/ClientIpKey.php`). `APP_SECRET` doit donc faire **au moins 32 octets**.
+- Avec un secret plus court, la clé ne peut pas être calculée. D'après le code, l'erreur n'apparaît pas au démarrage : elle survient à la première requête `POST /api/register`, qui répond `500`. Ce comportement n'a pas été vérifié par un essai.
+- Changer `APP_SECRET` remet à zéro les compteurs d'inscription, car leurs clés en dépendent. Les compteurs de suppression de compte et d'export, indexés par identifiant de compte, ne sont pas concernés.
+
+### Journaux
+
+- **Erreurs de l'API** : pour une erreur 500 sur `/api`, `src/EventListener/ApiExceptionListener.php` écrit une ligne avec la classe, le code, le fichier et la ligne de l'erreur, sans message. Ce listener pose la réponse avant le gestionnaire d'exceptions de Symfony (`ErrorListener`), qui n'écrit donc rien de plus pour `/api` : `tests/Functional/LogPrivacyTest.php` vérifie qu'une erreur 500 simulée ne laisse qu'une seule ligne, sans son message.
+- **Hors API** (pages de l'interface, adresses inconnues, méthode refusée) : le gestionnaire de Symfony écrit l'erreur avec son message, par exemple `No route found for "GET <adresse>"`. L'adresse demandée figure donc dans le journal, sans la partie qui suit `?`.
+- **Sortie** : sans Monolog, le journal est écrit dans `error_log` de PHP : le terminal avec `php -S`, ou le fichier défini par `error_log` dans `php.ini`. Par défaut, seuls les messages de niveau `error` et plus sont écrits.
+- **Rotation** : aucune. L'application ne découpe ni n'efface son journal. Il grossit jusqu'à être purgé à la main ou par l'hébergeur (à établir au lot 2).
+- **Tests** : `var/log/test.log` est vidé à chaque lancement de PHPUnit (`tests/bootstrap.php`) et au début de chaque test de `LogPrivacyTest`.
+
+### Journal binaire MySQL
+
+`compose.yaml` lance MySQL avec `--disable-log-bin` (service `db`) : le journal binaire est désactivé, donc il ne garde plus les lignes supprimées.
+
+Sur un volume existant, les anciens fichiers `binlog.*` restent sur le disque. Il faut les vider **avant** de relancer le conteneur avec la nouvelle configuration :
+
+1. Arrêter l'application (le serveur `php -S`).
+2. Avec le conteneur encore en place, lancer :
+
+    ```
+    docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "RESET BINARY LOGS AND GTIDS"'
+    ```
+
+3. Relancer le conteneur avec la nouvelle configuration :
+
+    ```
+    docker compose up -d --wait
+    ```
+
+La commande efface l'historique binaire et rien d'autre : les données de la base ne sont pas touchées. Si l'étape 2 est oubliée, les anciens fichiers restent sur le disque avec les lignes des comptes supprimés.
 
 ## Tests
 

@@ -27,10 +27,15 @@
 - `compose.yaml` : service MySQL 8.4 sur `127.0.0.1:3307`, avec une base `pilote` et une base `pilote_test`.
 - Paquet `symfony/rate-limiter` (pour la limitation des connexions et des inscriptions).
 - Contrôles de sécurité sur GitHub, à chaque pull request et chaque lundi : failles connues des paquets et recherche de secrets.
+- Page « Données personnelles » `/donnees-personnelles` (texte fixe, sans connexion), liée depuis le pied de page et depuis le formulaire d'inscription. Le registre `docs/registre-traitements.md` et la page sont comparés par un test Playwright (ADR 005).
+- Export des données : `GET /api/account/export` renvoie `mes-donnees.json` avec l'e-mail du compte et toutes ses tâches. 5 demandes par heure et par compte, puis 429 avec `Retry-After` (ADR 005). Bouton « Télécharger mes données » sur `/compte`.
+- Commande `php bin/console app:purge-expired` : supprime les jetons expirés et retire les compteurs de limitation expirés. La planification horaire chez l'hébergeur n'est pas faite (lot 2).
 
 ### Modifié
 
 - Le job CI `tests` installe Node 26.13.0, lance `npm ci --ignore-scripts`, `npm run build`, puis `npm run test:web` après PHPUnit. Le nom du job ne change pas.
+- Journal binaire MySQL désactivé (`--disable-log-bin` dans `compose.yaml`). Sur un volume existant, les anciens fichiers `binlog.*` se vident avant le redémarrage (procédure dans le README).
+- Compteurs d'inscription : clé d'après une empreinte HMAC de l'adresse IP, avec `APP_SECRET` d'au moins 32 octets. Changer `APP_SECRET` remet ces compteurs à zéro.
 
 ### Sécurité
 
@@ -41,3 +46,6 @@
 - Le propriétaire d'une tâche n'est jamais lu dans la requête ; une tâche d'un autre utilisateur donne la même 404 qu'une tâche inexistante.
 - Les jetons expirés sont supprimés à chaque connexion.
 - Les mots de passe sont hachés ; le mot de passe n'est jamais renvoyé.
+- Les compteurs d'inscription ne contiennent plus l'adresse IP lisible, seulement son empreinte HMAC (ADR 005).
+- La ligne de journal de `ApiExceptionListener` pour une erreur 500 ne contient ni le message ni l'exception. Limite connue : le gestionnaire d'exceptions de Symfony écrit encore le message de ces erreurs (voir README, section « Données personnelles »).
+- Journal binaire MySQL désactivé : les suppressions de comptes ne sont plus écrites dans un journal binaire (ADR 005). Sur un volume existant, les anciens fichiers doivent être vidés (voir README).
