@@ -22,6 +22,7 @@ final class LogPrivacyTest extends ApiTestCase
     private const WRONG_PASSWORD = 'mauvais-mot-de-passe-2';
     private const TITLE = 'TITRE-REPERE-JOURNAL-31';
     private const IP = '203.0.113.77';
+    private const LABEL = 'ETIQUETTE-REPERE-JOURNAL-47';
     private const LEAK = 'fuite.sql@example.com';
 
     private string $logFile;
@@ -96,7 +97,22 @@ final class LogPrivacyTest extends ApiTestCase
         $this->call('GET', '/api/account/export');
         self::assertResponseStatusCodeSame(401);
 
+        // CA184 : 409 (doublon), 422 (nom vide), 404 (inconnue), tous avec le nom repère.
+        $this->call('POST', '/api/labels', ['name' => self::LABEL], $token);
+        self::assertResponseStatusCodeSame(201);
+        $labelId = $this->responseData()['id'];
+        $this->call('POST', '/api/labels', ['name' => strtolower(self::LABEL)], $token);
+        self::assertResponseStatusCodeSame(409);
+        $this->call('POST', '/api/tasks', ['title' => self::TITLE, 'labelIds' => [$labelId + 1000]], $token);
+        self::assertResponseStatusCodeSame(422);
+        $this->call('PATCH', '/api/labels/'.($labelId + 1000), ['name' => self::LABEL], $token);
+        self::assertResponseStatusCodeSame(404);
+        $this->call('POST', '/api/labels', ['name' => self::LABEL."\t"], $token);
+        self::assertResponseStatusCodeSame(422);
+
         $throw = true;
+        $this->call('PATCH', '/api/labels/'.$labelId, ['name' => self::LABEL.'-2'], $token);
+        self::assertResponseStatusCodeSame(500);
         $this->call('GET', '/api/tasks', null, $token);
         $throw = false;
         self::assertResponseStatusCodeSame(500);
@@ -114,10 +130,10 @@ final class LogPrivacyTest extends ApiTestCase
 
         $log = $this->log();
         // Le fichier est vidé dans setUp() : seules les lignes écrites pendant ce test sont lues.
-        self::assertSame(1, substr_count($log, 'Erreur interne sur une route'), 'Une seule ligne attendue pour la 500 (essai 5).');
+        self::assertSame(2, substr_count($log, 'Erreur interne sur une route'), 'Une ligne par 500 simulée (essai 5).');
         // Sans cette ligne, le test passerait à vide.
         self::assertStringContainsString('Erreur interne sur une route de l\'API : RuntimeException', $log);
-        foreach ([self::EMAIL, self::LEAK, 'example.com', self::PASSWORD, self::WRONG_PASSWORD, $token, self::TITLE, self::IP, 'Duplicate entry', 'SQLSTATE'] as $marker) {
+        foreach ([self::LABEL, strtolower(self::LABEL), self::EMAIL, self::LEAK, 'example.com', self::PASSWORD, self::WRONG_PASSWORD, $token, self::TITLE, self::IP, 'Duplicate entry', 'SQLSTATE'] as $marker) {
             self::assertStringNotContainsString($marker, $log, sprintf('Le journal contient "%s".', $marker));
         }
     }
