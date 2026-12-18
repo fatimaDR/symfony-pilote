@@ -1,7 +1,11 @@
-# Règles par défaut de gitleaks, avec une seule exception.
+# Règles par défaut de gitleaks, avec des exceptions pour des valeurs fictives précises.
 [extend]
 useDefault = true
 
 [[allowlists]]
 description = "Mot de passe fictif des exemples du README"
 regexes = ['''^mot-de-passe-long-1$''']
+
+[[allowlists]]
+description = "Secret fictif du test unitaire de ClientIpKey"
+regexes = ['''^secret-de-test-fictif-0123456789-abcdef$''']
