@@ -22,6 +22,20 @@ function clearRateLimiters(): void {
   });
 }
 
+/** Lecture seule sur la base de test (SELECT) : nombre de lignes, pour vérifier les cascades. */
+function countInTestDatabase(sql: string): number {
+  const output = execFileSync('php', ['bin/console', 'dbal:run-sql', '--env=test', `SELECT CONCAT('N=', COUNT(*)) AS n FROM ${sql}`], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  const match = /N=(\d+)/.exec(output);
+  if (match?.[1] === undefined) {
+    throw new Error(`Résultat SQL illisible : ${output}`);
+  }
+  return Number(match[1]);
+}
+
 async function apiToken(request: APIRequestContext, email: string): Promise<string | null> {
   const response = await request.post('/api/login', { data: { email, password: PASSWORD } });
   if (response.status() !== 200) {
@@ -86,8 +100,19 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     });
     expect(otherTask.status()).toBe(201);
     const otherBody: unknown = await otherTask.json();
+    const ownLabelIds: number[] = [];
     const otherId = typeof otherBody === 'object' && otherBody !== null && 'id' in otherBody ? Number(otherBody.id) : 0;
     expect(otherId).toBeGreaterThan(0);
+    // Une étiquette de l'autre utilisateur, attachée à sa tâche : elle ne doit jamais apparaître chez le propriétaire (CA166).
+    const otherLabel = await request.post('/api/labels', { data: { name: "Secret de l'autre" }, headers: { Authorization: `Bearer ${otherToken ?? ''}` } });
+    expect(otherLabel.status()).toBe(201);
+    const otherLabelBody = (await otherLabel.json()) as { id: number };
+    expect(otherLabelBody.id).toBeGreaterThan(0);
+    const otherPatch = await request.patch(`/api/tasks/${otherId}`, {
+      data: { title: 'Secret de l\'autre', labelIds: [otherLabelBody.id] },
+      headers: { Authorization: `Bearer ${otherToken ?? ''}` },
+    });
+    expect(otherPatch.status()).toBe(200);
 
     // CA53 : erreurs réelles de l'API
     await page.goto('/inscription');
@@ -150,6 +175,91 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     await expect(page.locator('li.task')).toHaveCount(2);
     await expect(page.locator('li.task').first()).toContainText('Seconde tâche'); // la plus récente d'abord
     await expect(page.getByText('2 tâches', { exact: true })).toBeVisible();
+
+    // Étiquettes (ADR 006, tâche 13) : création sur l'écran, attachement, filtre, comparées au vrai serveur.
+    await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Étiquettes' }).click();
+    await expect(page).toHaveURL('/etiquettes');
+    await expect(page.getByText("Vous n'avez encore aucune étiquette.")).toBeVisible(); // CA166 : rien de l'autre compte
+    await expect(page.locator('body')).not.toContainText("Secret de l'autre");
+
+    // CA134 : 31 caractères refusés par l'API réelle, erreur près du champ, saisie conservée
+    await page.locator('#label-name').fill('a'.repeat(31));
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('#label-name-error')).toBeVisible();
+    await expect(page.locator('#label-name')).toHaveValue('a'.repeat(31));
+    // CA131, CA136 : accents et emoji conservés tels quels ; espaces de trop retirées
+    await page.locator('#label-name').fill('  Été   ☀️ ');
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('li.label-item', { hasText: 'Été ☀️' })).toContainText('0 tâche');
+    await expect(page.locator('#label-name-error')).toHaveCount(0);
+    // CA137 : doublon sans casse ni accents, 409 réel affiché près du champ
+    await page.locator('#label-name').fill('ETE ☀️');
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('#label-name-error')).toHaveText('Cette étiquette existe déjà.');
+    await expect(page.locator('li.label-item')).toHaveCount(1);
+    await page.locator('#label-name').fill('<b>y</b>');
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('li.label-item')).toHaveCount(2);
+    await expect(page.locator('li.label-item b')).toHaveCount(0);
+
+    // CA140 : renommage réel, CA141 : casse seule acceptée
+    await page.getByRole('button', { name: "Renommer l'étiquette <b>y</b>" }).click();
+    await page.getByLabel("Nouveau nom de l'étiquette « <b>y</b> »").fill('Travail');
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('li.label-item', { hasText: 'Travail' })).toBeVisible();
+    await page.getByRole('button', { name: "Renommer l'étiquette Travail" }).click();
+    await page.getByLabel("Nouveau nom de l'étiquette « Travail »").fill('TRAVAIL');
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('li.label-item', { hasText: 'TRAVAIL' })).toBeVisible();
+
+    // CA147 : attachement depuis le formulaire de la tâche, la liste montre le nom en texte
+    await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Liste' }).click();
+    await page.getByRole('link', { name: /^Modifier la tâche Réelle/ }).click();
+    const group = page.getByRole('group', { name: 'Étiquettes (10 au plus)' });
+    await expect(group.getByRole('checkbox')).toHaveCount(2);
+    await expect(group).not.toContainText("Secret de l'autre");
+    await group.getByRole('checkbox', { name: 'Été ☀️' }).check();
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page).toHaveURL('/taches');
+    await expect(page.locator('li.task', { hasText: 'Réelle <b>x</b>' }).locator('.label-tags li')).toHaveText(['Été ☀️']);
+    await expect(page.locator('li.task', { hasText: 'Seconde tâche' }).locator('.label-tags')).toHaveCount(0);
+
+    // CA157, CA158, CA173 : filtre réel, puis ET avec une étiquette que la tâche n'a pas
+    await page.getByRole('checkbox', { name: 'Été ☀️' }).check();
+    await expect(page).toHaveURL(/\/taches\?label=\d+$/);
+    await expect(page.locator('li.task')).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ hasText: 'avec cette étiquette' })).toHaveText('1 tâche avec cette étiquette');
+    await page.getByRole('checkbox', { name: 'TRAVAIL' }).check();
+    await expect(page.getByText('Aucune tâche avec ces étiquettes.')).toBeVisible(); // CA174 : message distinct, la liste n'est pas vide sans filtre
+    await expect(page.getByText("Vous n'avez encore aucune tâche.")).toHaveCount(0);
+    await page.getByRole('button', { name: 'Retirer le filtre', exact: true }).click(); // CA174
+    await expect(page).toHaveURL('/taches');
+    await expect(page.locator('li.task')).toHaveCount(2);
+
+    // CA161, CA175 : l'étiquette d'un autre compte donne le même 422 réel qu'une étiquette inexistante, sans rien dire d'elle
+    for (const id of [otherLabelBody.id, 987654321]) {
+      await page.goto(`/taches?label=${id}`);
+      await expect(page.getByText("Cette étiquette n'existe plus. Le filtre correspondant a été retiré.")).toBeVisible();
+      await expect(page).toHaveURL('/taches');
+      await expect(page.locator('li.task')).toHaveCount(2);
+      await expect(page.locator('body')).not.toContainText("Secret de l'autre");
+    }
+    // CA165 : renommer ou supprimer l'étiquette d'autrui répond comme une étiquette inexistante (code, corps)
+    const own = JSON.parse((await page.evaluate(() => sessionStorage.getItem('pilote.session'))) ?? '{}') as { token: string };
+    const authorization = { Authorization: `Bearer ${own.token}` };
+    for (const method of ['patch', 'delete'] as const) {
+      const foreign = await request[method](`/api/labels/${otherLabelBody.id}`, { headers: authorization, ...(method === 'patch' ? { data: { name: 'Volée' } } : {}) });
+      const absent = await request[method]('/api/labels/987654321', { headers: authorization, ...(method === 'patch' ? { data: { name: 'Volée' } } : {}) });
+      expect(foreign.status(), `${method} d'autrui`).toBe(404);
+      expect(absent.status()).toBe(404);
+      expect(await foreign.text()).toBe(await absent.text());
+    }
+    const stillThere = await request.get('/api/labels', { headers: { Authorization: `Bearer ${otherToken ?? ''}` } });
+    expect(JSON.stringify(await stillThere.json())).toContain("Secret de l'autre");
+    ownLabelIds.push(...((await (await request.get('/api/labels', { headers: authorization })).json()) as { items: { id: number }[] }).items.map((item) => item.id));
+    expect(ownLabelIds).toHaveLength(2);
+    expect(ownLabelIds).not.toContain(otherLabelBody.id);
+    expect(countInTestDatabase(`task_label WHERE label_id IN (${ownLabelIds.join(',')})`)).toBe(1);
 
     // CA60, CA63 : filtre
     await page.getByRole('button', { name: 'En cours', exact: true }).click();
@@ -229,6 +339,12 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     const exportedTasks = (document as { tasks: { title: string; status: string }[] }).tasks;
     expect(exportedTasks).toHaveLength(1);
     expect(exportedTasks[0]).toMatchObject({ title: 'Réelle modifiée', status: 'terminee' });
+    // CA179 : toutes les étiquettes (même sans tâche) et celles de chaque tâche ; rien de l'autre compte
+    const exportedLabels = (document as { labels: { id: number; name: string }[] }).labels;
+    expect(exportedLabels.map((label) => label.name).sort()).toEqual(['TRAVAIL', 'Été ☀️']);
+    expect((exportedTasks[0] as unknown as { labels: { name: string }[] }).labels.map((label) => label.name)).toEqual(['Été ☀️']);
+    expect(exported).toContain('Été ☀️'); // UTF-8 conservé, jamais échappé
+    expect(exported).not.toContain("Secret de l'autre");
     expect(exported).not.toContain('Secret de l\'autre');
     expect(exported).not.toContain(stranger);
     expect(exported).not.toContain(currentToken);
@@ -246,6 +362,11 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     await page.getByLabel('Votre mot de passe, pour confirmer').fill(PASSWORD);
     await page.getByRole('button', { name: 'Supprimer définitivement mon compte' }).click();
     await expect(page).toHaveURL('/');
+    // CA180 : plus aucune étiquette ni aucun lien du compte supprimé ; celles de l'autre compte restent
+    expect(countInTestDatabase(`label WHERE id IN (${ownLabelIds.join(',')})`)).toBe(0);
+    expect(countInTestDatabase(`task_label WHERE label_id IN (${ownLabelIds.join(',')})`)).toBe(0);
+    expect(countInTestDatabase(`label WHERE id = ${otherLabelBody.id}`)).toBe(1);
+    expect(countInTestDatabase(`task_label WHERE label_id = ${otherLabelBody.id}`)).toBe(1);
     await expect(page.getByRole('status')).toContainText('Votre compte a été supprimé');
 
     // Le compte n'existe plus

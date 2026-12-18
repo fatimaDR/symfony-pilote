@@ -45,7 +45,7 @@ export function LabelPicker({ state, selected, onChange, onRetry, error }: Label
         </>
       )}
       {state.kind === 'ready' && state.data.length === 0 && (
-        <p>
+        <p className="link-note">
           Vous n'avez encore aucune étiquette. <Link to={PATHS.labels}>Créer des étiquettes</Link>
         </p>
       )}

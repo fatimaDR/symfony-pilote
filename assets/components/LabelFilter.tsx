@@ -19,7 +19,7 @@ export function LabelFilter({ state, selected, onToggle, onRemove, onRetry }: La
 
   if (state.kind === 'ready' && state.data.length === 0 && selected.length === 0) {
     return (
-      <p>
+      <p className="link-note">
         Vous n'avez encore aucune étiquette. <Link to={PATHS.labels}>Créer des étiquettes</Link>
       </p>
     );

@@ -267,3 +267,59 @@ test.describe('Export des données (CA95 à CA103)', () => {
     expect(diagnostics.everything.filter((line) => /Content Security Policy|Violation CSP/i.test(line))).toEqual([]);
   });
 });
+
+test.describe('Export avec étiquettes (CA179)', () => {
+  interface ExportedDocument {
+    account: { email: string };
+    labels: { id: number; name: string }[];
+    tasks: { title: string; labels: { id: number; name: string }[] }[];
+  }
+
+  test('CA179 : toutes les étiquettes y figurent (même inutilisées), chaque tâche porte les siennes, rien d\'un autre compte, UTF-8 conservé', async ({ page, api }) => {
+    const travail = api.addLabel(ALICE, 'Travail');
+    const ete = api.addLabel(ALICE, 'Été ☀️');
+    api.addLabel(ALICE, '<b>inutilisée</b>');
+    api.addLabel(BOB, 'Secret de Bob');
+    api.attach(api.addTask(ALICE, { title: 'Étiquetée' }), travail, ete);
+    api.addTask(ALICE, { title: 'Nue' });
+    api.attach(api.addTask(BOB, { title: 'Tâche de Bob' }), api.labels.find((label) => label.owner === BOB) ?? travail);
+    await signInAs(page, api, ALICE, '/compte');
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: EXPORT_BUTTON }).click()]);
+    const content = await readDownload(download);
+
+    expect(content).toBe(api.exports[0]);
+    const parsed = JSON.parse(content) as ExportedDocument;
+    expect(parsed.labels.map((label) => label.name).sort()).toEqual(['<b>inutilisée</b>', 'Travail', 'Été ☀️'].sort());
+    expect(parsed.labels.every((label) => typeof label.id === 'number')).toBe(true);
+    const byTitle = new Map(parsed.tasks.map((task) => [task.title, task.labels.map((label) => label.name)]));
+    expect(byTitle.get('Étiquetée')).toEqual(['Été ☀️', 'Travail']);
+    expect(byTitle.get('Nue')).toEqual([]);
+    expect(content).toContain('Été ☀️'); // UTF-8 conservé, jamais échappé
+    expect(content).not.toContain('Secret de Bob');
+    expect(content).not.toContain('Tâche de Bob');
+    expect(content).not.toMatch(/password|token/i);
+  });
+
+  test('CA179 : sans étiquette, « labels » est une liste vide et le fichier reste valide', async ({ page, api }) => {
+    api.addTask(ALICE, { title: 'Seule' });
+    await signInAs(page, api, ALICE, '/compte');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: EXPORT_BUTTON }).click()]);
+    const parsed = JSON.parse(await readDownload(download)) as ExportedDocument;
+    expect(parsed.labels).toEqual([]);
+    expect(parsed.tasks).toHaveLength(1);
+    expect(parsed.tasks[0]?.labels).toEqual([]);
+  });
+
+  test('CA179 : le téléchargement ne modifie ni étiquette ni lien (CA101)', async ({ page, api }) => {
+    const travail = api.addLabel(ALICE, 'Travail');
+    const task = api.addTask(ALICE);
+    api.attach(task, travail);
+    const before = JSON.stringify({ labels: api.labels, tasks: api.tasks });
+    await signInAs(page, api, ALICE, '/compte');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: EXPORT_BUTTON }).click()]);
+    await readDownload(download);
+    expect(JSON.stringify({ labels: api.labels, tasks: api.tasks })).toBe(before);
+    expect(api.calls.filter((call) => call.method !== 'GET')).toEqual([]);
+  });
+});

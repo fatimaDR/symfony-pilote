@@ -329,7 +329,8 @@ dialog h2 {
 }
 
 /* Lien dans une phrase : zone à toucher d'au moins 24 px (CA85). */
-.privacy-note a {
+.privacy-note a,
+.link-note a {
   display: inline-block;
   min-height: 24px;
   line-height: 24px;

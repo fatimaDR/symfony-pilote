@@ -190,3 +190,73 @@ test.describe('Rien de plus collecté (CA118, essai 8)', () => {
     expect([...origins].filter((origin) => origin.startsWith('blob:') === false)).toEqual(['http://127.0.0.1:8001']);
   });
 });
+
+test.describe('Étiquettes dans le registre, la page et l\'écran Compte (CA181 à CA183)', () => {
+  const registry = readFileSync(REGISTRY, 'utf8');
+
+  test('CA183 : le registre cite les étiquettes dans la ligne « Tâches », la ligne « Export » et une puce de chaque liste', () => {
+    const rows = registry.replace(/\r\n/g, '\n').split('\n').filter((line) => line.startsWith('|'));
+    const tasks = rows.find((line) => line.startsWith('| Tâches |'));
+    const exported = rows.find((line) => line.startsWith('| Export des données |'));
+    expect(tasks, 'ligne « Tâches »').toBeDefined();
+    expect(exported, 'ligne « Export des données »').toBeDefined();
+    expect(tasks).toMatch(/étiquettes attachées \(nom saisi librement\)/);
+    expect(exported).toMatch(/tâches et étiquettes de l'utilisateur/);
+    expect(bulletsOf(registry, 'Données traitées').filter((bullet) => /étiquette/i.test(bullet))).toHaveLength(1);
+    expect(bulletsOf(registry, 'Durées de conservation').filter((bullet) => /étiquette/i.test(bullet))).toHaveLength(2); // suppression du compte + durée propre
+    expect(bulletsOf(registry, 'Durées de conservation').find((bullet) => bullet.startsWith('Étiquettes :'))).toMatch(
+      /jusqu'à leur suppression par l'utilisateur ou la suppression du compte, sans copie \(ni journal binaire, ni sauvegarde\)/,
+    );
+  });
+
+  test('CA183 : aucune puce sur les étiquettes ne contient un nouveau « À compléter »', () => {
+    for (const heading of ['Données traitées', 'Durées de conservation']) {
+      for (const bullet of bulletsOf(registry, heading).filter((item) => /étiquette/i.test(item))) {
+        expect(bullet, `${heading} : ${bullet}`).not.toMatch(/à compléter/i);
+      }
+    }
+  });
+
+  test('CA182 : la page montre les étiquettes parmi les données traitées et leur durée, sans « À compléter » sur ces puces', async ({ page }) => {
+    await page.goto(PRIVACY);
+    const processed = await renderedBullets(page, 'Données traitées');
+    const retention = await renderedBullets(page, 'Durées de conservation');
+    expect(processed).toContain('Nom de chaque étiquette, saisi librement, et ses liens avec les tâches.');
+    expect(retention).toContain(
+      "Étiquettes : conservées jusqu'à leur suppression par l'utilisateur ou la suppression du compte, sans copie (ni journal binaire, ni sauvegarde).",
+    );
+    expect(retention).toContain('Suppression du compte : le compte, ses tâches, ses étiquettes et ses jetons sont effacés.');
+    for (const bullet of [...processed, ...retention].filter((item) => /étiquette/i.test(item))) {
+      expect(bullet).not.toMatch(/à compléter/i);
+    }
+    // Question 10 : le texte d'aide sur les données sensibles et les tiers.
+    await expect(page.locator('main')).toContainText('Le nom d\'une étiquette est un texte libre.');
+    await expect(page.locator('main')).toContainText('données sensibles');
+  });
+
+  test('CA182 : la page ne compte pas plus de « À compléter » que le registre n\'en contient', async ({ page }) => {
+    await page.goto(PRIVACY);
+    const onPage = await page.locator('main .to-complete').count();
+    const inRegistry = (registry.match(/À compléter par la cliente/g) ?? []).length;
+    expect(onPage).toBeGreaterThan(0);
+    expect(onPage).toBeLessThanOrEqual(inRegistry);
+  });
+
+  test('CA181 : l\'écran Compte cite les étiquettes dans l\'export et dans ce qui est effacé', async ({ page, api }) => {
+    await signInAs(page, api, ALICE, '/compte');
+    const exportSection = page.locator('main section[aria-labelledby="export-title"]');
+    await expect(exportSection).toContainText('toutes vos étiquettes');
+    const deleteSection = page.locator('main section', { has: page.getByRole('heading', { level: 2, name: 'Supprimer mon compte' }) });
+    await expect(deleteSection).toContainText('toutes vos étiquettes');
+    // CA105 reste vrai : les mentions précédentes sont toujours là.
+    await expect(deleteSection).toContainText('24 heures');
+    await expect(deleteSection).toContainText('Aucune sauvegarde ni journal binaire');
+  });
+
+  test('CA182 : la page des données personnelles décrit l\'export et la suppression avec les étiquettes', async ({ page }) => {
+    await page.goto(PRIVACY);
+    const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+    expect(text).toMatch(/tâches et toutes vos étiquettes\. Il ne contient ni mot de passe, ni jeton/);
+    expect(text).toMatch(/le compte, ses tâches, ses étiquettes et ses jetons sont effacés/);
+  });
+});

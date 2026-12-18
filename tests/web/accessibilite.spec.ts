@@ -1,7 +1,7 @@
 // CA83 à CA85 (automatisables) et défauts corrigés sur le dialogue et les erreurs annoncées.
 
 import type { Locator, Page } from '@playwright/test';
-import { ALICE, expect, fillCredentials, PASSWORD, showNotFoundScreen, signInAs, test, type FakeApi } from './support';
+import { ALICE, expect, fillCredentials, PASSWORD, problem, showNotFoundScreen, signInAs, test, type FakeApi, type FakeLabel, type FakeTask } from './support';
 
 interface Problem {
   control: string;
@@ -95,6 +95,21 @@ test.describe('Étiquettes et erreurs rattachées (CA83)', () => {
     expect(await labelProblems(page)).toEqual([]);
     await page.getByLabel('Titre').fill('x'.repeat(121));
     await page.getByLabel('Description (facultative)').fill('y'.repeat(2001));
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('.field-error')).toHaveCount(2);
+    expect(await errorLinkProblems(page)).toEqual([]);
+  });
+
+  test('CA83, CA177 : écran Étiquettes, champs nommés, erreur de création et de renommage rattachées au champ', async ({ page, api }) => {
+    api.addLabel(ALICE, 'Travail');
+    await signInAs(page, api, ALICE, '/etiquettes');
+    expect(await labelProblems(page)).toEqual([]);
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('.field-error')).toHaveCount(1);
+    expect(await errorLinkProblems(page)).toEqual([]);
+    await page.getByRole('button', { name: "Renommer l'étiquette Travail" }).click();
+    expect(await labelProblems(page)).toEqual([]);
+    await page.getByLabel("Nouveau nom de l'étiquette « Travail »").fill('');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(page.locator('.field-error')).toHaveCount(2);
     expect(await errorLinkProblems(page)).toEqual([]);
@@ -212,6 +227,31 @@ test.describe('Clavier (CA84)', () => {
       await expect(page.getByText(/^Chargement de/)).toHaveCount(0);
       await walkWithTab(page, 'body');
     }
+  });
+
+  test('CA84, CA177 : écran Étiquettes, formulaire de tâche et liste avec filtre, tous les éléments interactifs atteints avec Tab et un focus visible', async ({ page, api }) => {
+    const travail = api.addLabel(ALICE, 'Travail');
+    const maison = api.addLabel(ALICE, 'Maison');
+    api.addLabel(ALICE, 'Loisirs');
+    const task = api.addTask(ALICE, { title: 'Étiquetée' });
+    api.attach(task, travail, maison);
+    await signInAs(page, api, ALICE, `/taches?label=${travail.id}`);
+    await expect(page.locator('li.task')).toHaveCount(1);
+    await walkWithTab(page, 'body'); // filtre : cases, « Retirer », lignes
+    for (const path of ['/etiquettes', `/taches/${task.id}`, '/taches/nouvelle']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByText(/^Chargement de/)).toHaveCount(0);
+      await walkWithTab(page, 'body');
+    }
+    // Renommage ouvert : champ, « Enregistrer » et « Annuler » sont aussi atteints.
+    await page.goto('/etiquettes');
+    await page.getByRole('button', { name: "Renommer l'étiquette Loisirs" }).click();
+    await walkWithTab(page, 'body');
+    await page.keyboard.press('Escape');
+    // Confirmation de suppression : le focus reste dans le dialogue, Tab y circule.
+    await page.getByRole('button', { name: "Supprimer l'étiquette Loisirs" }).click();
+    await walkWithTab(page, 'dialog');
   });
 
   test('CA84 : export au clavier, le focus reste sur le bouton pendant et après l\'envoi, une seule requête après deux Entrée', async ({ page, api }) => {
@@ -478,7 +518,7 @@ test.describe('Téléphone de 360 px (CA85)', () => {
     return page.evaluate(() => {
       const small: string[] = [];
       for (const element of document.querySelectorAll<HTMLElement>(
-        'main button, main a.button, main input, main select, main textarea, header a, header button, dialog button, main a',
+        'main button, main a.button, main input:not([type="checkbox"]), main label.checkbox-option, main select, main textarea, header a, header button, dialog button, main a',
       )) {
         // Les liens dans une phrase suivent le minimum de 24 px de WCAG 2.2 (cible 2.5.8) ; le reste, 44 px.
         const inline = element.matches('main a:not(.button)');
@@ -566,6 +606,98 @@ test.describe('Téléphone de 360 px (CA85)', () => {
     await assertUsable(page, 'filtre vide');
   });
 
+  /** Dix noms de 30 caractères sans espace, larges (W) pour forcer le retour à la ligne. */
+  const LONG_NAMES = Array.from({ length: 10 }, (_, index) => `W${index}`.padEnd(30, 'W'));
+
+  function seedLongLabels(api: FakeApi): { task: FakeTask; labels: FakeLabel[] } {
+    const labels = LONG_NAMES.map((name) => api.addLabel(ALICE, name));
+    const task = api.addTask(ALICE, { title: 'Tâche aux dix étiquettes' });
+    api.attach(task, ...labels);
+    for (const label of labels) {
+      api.attach(api.addTask(ALICE, { title: `Tâche de ${label.name.slice(0, 2)}` }), label);
+    }
+    return { task, labels };
+  }
+
+  test('CA178 : 10 étiquettes de 30 caractères sans espace sur une tâche, liste et filtre sans défilement horizontal, zones à toucher suffisantes', async ({ page, api }) => {
+    const { labels } = seedLongLabels(api);
+    await signInAs(page, api, ALICE, '/taches');
+    await expect(page.locator('li.task')).toHaveCount(11);
+    const row = page.locator('li.task', { has: page.getByRole('heading', { level: 3, name: 'Tâche aux dix étiquettes' }) });
+    await expect(row.locator('.label-tags li')).toHaveCount(10);
+    for (const name of LONG_NAMES) {
+      await expect(row.locator('.label-tags li', { hasText: name })).toBeVisible(); // rien n'est coupé : le texte entier est dans la page
+    }
+    await assertUsable(page, 'liste avec 10 étiquettes de 30 caractères');
+
+    // Filtre : cinq étiquettes actives (le maximum), cases et boutons « Retirer ».
+    await page.goto(`/taches?${labels.slice(0, 5).map((label) => `label=${label.id}`).join('&')}`);
+    await expect(page.getByRole('button', { name: /^Retirer le filtre W/ })).toHaveCount(5);
+    await assertUsable(page, 'filtre à 5 étiquettes de 30 caractères');
+    await expect(page.locator('li.task')).toHaveCount(1);
+    await assertUsable(page, 'filtre actif, une tâche');
+  });
+
+  test('CA178 : formulaire de tâche avec 10 étiquettes de 30 caractères cochées, et erreur de groupe, sans défilement horizontal', async ({ page, api }) => {
+    const { task } = seedLongLabels(api);
+    await signInAs(page, api, ALICE, `/taches/${task.id}`);
+    const group = page.getByRole('group', { name: 'Étiquettes (10 au plus)' });
+    await expect(group.getByRole('checkbox', { checked: true })).toHaveCount(10);
+    await assertUsable(page, 'modification avec 10 étiquettes');
+    api.respondOnce('PATCH', /^\/api\/tasks\/\d+$/, problem(422, 'Les données envoyées sont invalides.', [{ propertyPath: 'labelIds', title: 'Étiquette inconnue. '.repeat(6).trim() }]));
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(group.locator('#label-picker-error')).toBeVisible();
+    await assertUsable(page, 'modification avec erreur de groupe');
+    await page.goto('/taches/nouvelle');
+    await expect(page.getByRole('group', { name: 'Étiquettes (10 au plus)' }).getByRole('checkbox')).toHaveCount(10);
+    await assertUsable(page, 'création avec 10 étiquettes');
+  });
+
+  test('CA178 : écran Étiquettes avec 10 noms de 30 caractères, renommage, confirmation et erreurs, sans défilement horizontal', async ({ page, api }) => {
+    seedLongLabels(api);
+    await signInAs(page, api, ALICE, '/etiquettes');
+    await expect(page.locator('li.label-item')).toHaveCount(10);
+    await assertUsable(page, 'écran Étiquettes');
+
+    await page.getByRole('button', { name: `Renommer l'étiquette ${LONG_NAMES[0]}` }).click();
+    await page.getByLabel(/^Nouveau nom de l'étiquette/).fill('x'.repeat(31));
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('[id^="rename-"][id$="-error"]')).toBeVisible();
+    await assertUsable(page, 'renommage avec erreur');
+    await page.keyboard.press('Escape');
+
+    await page.locator('#label-name').fill(LONG_NAMES[1] ?? '');
+    await page.getByRole('button', { name: "Créer l'étiquette" }).click();
+    await expect(page.locator('#label-name-error')).toBeVisible(); // doublon
+    await assertUsable(page, 'création avec doublon');
+
+    await page.getByRole('button', { name: `Supprimer l'étiquette ${LONG_NAMES[2]}` }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await assertUsable(page, 'confirmation de suppression');
+    const box = await page.getByRole('dialog').boundingBox();
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(360);
+  });
+
+  test('CA178 : 50 étiquettes et message de maximum sur téléphone, sans défilement horizontal', async ({ page, api }) => {
+    for (let index = 0; index < 50; index += 1) {
+      api.addLabel(ALICE, `Étiquette ${String(index + 1).padStart(2, '0')}`);
+    }
+    await signInAs(page, api, ALICE, '/etiquettes');
+    await expect(page.locator('li.label-item')).toHaveCount(50);
+    await assertUsable(page, '50 étiquettes');
+  });
+
+  test('CA178 : sans étiquette, le lien « Créer des étiquettes » du formulaire et du filtre a une zone à toucher d\'au moins 24 px', async ({ page, api }) => {
+    api.addTask(ALICE, { title: 'Une' });
+    await signInAs(page, api, ALICE, '/taches');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Créer des étiquettes' })).toBeVisible();
+    await assertUsable(page, 'liste sans étiquette');
+    await page.goto('/taches/nouvelle');
+    await expect(page.getByRole('link', { name: 'Créer des étiquettes' })).toBeVisible();
+    await assertUsable(page, 'formulaire sans étiquette');
+  });
+
   test('CA87, CA94 : la page « Données personnelles » tient dans 360 px, sans défilement horizontal', async ({ page }) => {
     await page.goto('/donnees-personnelles');
     await expect(page.getByRole('heading', { level: 1, name: 'Données personnelles' })).toBeVisible();
@@ -618,6 +750,7 @@ const CONNECTED_SCREENS: Screen[] = [
   { name: 'accueil', open: (page) => openPath(page, '/', 'Accueil') },
   { name: 'tâches', open: (page) => openPath(page, '/taches', 'Mes tâches') },
   { name: 'nouvelle tâche', open: (page) => openPath(page, '/taches/nouvelle', 'Nouvelle tâche') },
+  { name: 'étiquettes', open: (page) => openPath(page, '/etiquettes', 'Étiquettes') },
   { name: 'compte', open: (page) => openPath(page, '/compte', 'Mon compte') },
   { name: 'données personnelles', open: (page) => openPath(page, '/donnees-personnelles', 'Données personnelles') },
   {
