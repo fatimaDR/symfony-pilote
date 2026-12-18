@@ -371,6 +371,70 @@ final class TaskLabelTest extends ApiTestCase
         }
     }
 
+    public function testCreateWithoutLabelIdsDoesNotTurnAForeignKeyViolationIntoUnknownLabel(): void
+    {
+        [$manager, $owner] = $this->managerWithDeletedLabel();
+        $this->connection()->executeStatement('DELETE FROM app_user WHERE id = ?', [$owner->getId()]);
+
+        $this->expectException(\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException::class);
+        $manager->create($owner, new TaskInput('Créée', null, 'a_faire', 'normale', null, null, false));
+    }
+
+    public function testUpdateOfATaskDeletedDuringTheRequestIsNotFoundAndNotUnknownLabel(): void
+    {
+        $this->createUserAndToken(self::ALICE);
+        $labelId = $this->label(self::ALICE, 'Travail');
+        $taskId = $this->task(self::ALICE, 'Disparue');
+        $container = static::getContainer();
+        $em = $container->get(EntityManagerInterface::class);
+        $task = $em->find(Task::class, $taskId);
+        self::assertInstanceOf(Task::class, $task);
+        $this->connection()->executeStatement('DELETE FROM task WHERE id = ?', [$taskId]);
+
+        $this->expectException(\App\Exception\TaskNoLongerExistsException::class);
+        $container->get(TaskManager::class)->update($task, new TaskInput('Modifiée', null, 'a_faire', 'normale', null, [$labelId], true));
+    }
+
+    public function testUpdateRetriesOnceAfterADeadlockAndReturnsTheReloadedTask(): void
+    {
+        $this->createUserAndToken(self::ALICE);
+        $labelId = $this->label(self::ALICE, 'Travail');
+        $taskId = $this->task(self::ALICE, 'Avant');
+        $container = static::getContainer();
+        $em = $container->get(EntityManagerInterface::class);
+        $task = $em->find(Task::class, $taskId);
+        self::assertInstanceOf(Task::class, $task);
+
+        $em->getEventManager()->addEventListener(\Doctrine\ORM\Events::preFlush, new class {
+            private bool $thrown = false;
+
+            public function preFlush(): void
+            {
+                if ($this->thrown) {
+                    return;
+                }
+                $this->thrown = true;
+
+                throw new \Doctrine\DBAL\Exception\DeadlockException(
+                    new class('1213') extends \Exception implements \Doctrine\DBAL\Driver\Exception {
+                        public function getSQLState(): ?string
+                        {
+                            return '40001';
+                        }
+                    },
+                    null,
+                );
+            }
+        });
+
+        $result = $container->get(TaskManager::class)->update($task, new TaskInput('Après', null, 'a_faire', 'normale', null, [$labelId], true));
+
+        self::assertSame('Après', $this->connection()->fetchOne('SELECT title FROM task WHERE id = ?', [$taskId]));
+        self::assertSame([$labelId], $this->linked($taskId));
+        self::assertSame($taskId, $result->getId());
+        self::assertSame('Après', $result->getTitle());
+    }
+
     // ---- Filtre de la liste ----
 
     public function testSingleLabelFilterKeepsOnlyTasksCarryingItAndTotalFollows(): void

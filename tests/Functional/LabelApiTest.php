@@ -122,6 +122,7 @@ final class LabelApiTest extends ApiTestCase
         yield '30 caractères' => [str_repeat('é', 30)];
         yield '30 emoji (graphèmes)' => [str_repeat('☀️', 30)];
         yield 'emoji composé seul' => ["\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"];
+        yield 'drapeau d\'Écosse (étiquettes)' => ["\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"];
         yield 'accents et emoji' => ['Été ☀️'];
         yield 'HTML' => ['<b>x</b>'];
     }
@@ -159,6 +160,11 @@ final class LabelApiTest extends ApiTestCase
         yield 'retour chariot en fin' => ["abc\r"];
         yield 'caractère nul' => ["a\u{0000}b"];
         yield 'séparateur de ligne' => ["a\u{2028}b"];
+        yield 'saut de ligne final' => ["abc\n"];
+        yield 'espace de largeur nulle interne' => ["a\u{200B}b"];
+        yield 'inversion bidi' => ["a\u{202E}b"];
+        yield 'liant seul' => ["\u{200D}"];
+        yield 'étiquette de drapeau seule' => ["\u{E0067}"];
     }
 
     #[DataProvider('invalidNames')]
@@ -230,6 +236,53 @@ final class LabelApiTest extends ApiTestCase
         self::assertSame(['name'], $this->violationPaths());
         self::assertSame('Cette étiquette existe déjà.', $this->responseData()['violations'][0]['title']);
         self::assertSame(1, $this->labelCount());
+    }
+
+    public function testDuplicateWithATrailingNewlineIsRefusedAs422Not409(): void
+    {
+        $token = $this->token();
+        $this->jsonRequest('POST', '/api/labels', ['name' => 'Travail'], $token);
+        self::assertResponseStatusCodeSame(201);
+
+        $this->jsonRequest('POST', '/api/labels', ['name' => "Travail\n"], $token);
+
+        $this->assertProblem(422);
+        self::assertSame(['name'], $this->violationPaths());
+        self::assertSame(1, $this->labelCount());
+    }
+
+    public function testAHundredThousandByteNameIsRefusedWith422Quickly(): void
+    {
+        $token = $this->token();
+        $name = str_repeat('é', 50000);
+        self::assertSame(100000, \strlen($name));
+
+        $start = microtime(true);
+        $this->jsonRequest('POST', '/api/labels', ['name' => $name], $token);
+        $elapsed = microtime(true) - $start;
+
+        $this->assertProblem(422);
+        self::assertSame(['name'], $this->violationPaths());
+        self::assertSame('Le nom ne doit pas dépasser 30 caractères.', $this->responseData()['violations'][0]['title']);
+        self::assertSame(0, $this->labelCount());
+        self::assertLessThan(2.0, $elapsed);
+    }
+
+    public function testCreationForAnAccountDeletedDuringTheRequestInsertsNothing(): void
+    {
+        $this->token();
+        $em = static::getContainer()->get(\Doctrine\ORM\EntityManagerInterface::class);
+        $owner = $em->getRepository(\App\Entity\User::class)->findOneBy(['email' => 'alice@example.test']);
+        self::assertInstanceOf(\App\Entity\User::class, $owner);
+        $this->connection()->executeStatement('DELETE FROM app_user WHERE id = ?', [$owner->getId()]);
+
+        $manager = static::getContainer()->get(\App\Service\LabelManager::class);
+        try {
+            $manager->create($owner, 'Travail');
+            self::fail('AccountNoLongerExistsException attendue.');
+        } catch (\App\Exception\AccountNoLongerExistsException) {
+            self::assertSame(0, $this->labelCount());
+        }
     }
 
     public function testTwoAccountsCanUseTheSameName(): void

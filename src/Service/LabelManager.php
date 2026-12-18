@@ -6,6 +6,7 @@ namespace App\Service;
 
 use App\Entity\Label;
 use App\Entity\User;
+use App\Exception\AccountNoLongerExistsException;
 use App\Exception\LabelAlreadyExistsException;
 use App\Exception\LabelLimitReachedException;
 use App\Repository\LabelRepository;
@@ -31,6 +32,7 @@ final readonly class LabelManager
      * compte passent l'une après l'autre, le comptage est donc fiable. Le doublon n'est pas
      * vérifié avant : l'index unique tranche. « Maximum » l'emporte sur « existe déjà ».
      *
+     * @throws AccountNoLongerExistsException
      * @throws LabelLimitReachedException
      * @throws LabelAlreadyExistsException
      */
@@ -40,7 +42,9 @@ final readonly class LabelManager
 
         try {
             $created = $this->em->wrapInTransaction(function () use ($owner, $label): bool {
-                $this->users->lockForUpdate((int) $owner->getId());
+                if (!$this->users->lockForUpdate((int) $owner->getId())) {
+                    throw new AccountNoLongerExistsException();
+                }
 
                 if ($this->labels->countByOwner($owner) >= Label::MAX_PER_OWNER) {
                     return false;

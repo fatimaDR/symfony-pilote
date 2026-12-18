@@ -7,11 +7,13 @@ namespace App\Controller;
 use App\Dto\LabelInput;
 use App\Dto\LabelView;
 use App\Entity\User;
+use App\Exception\AccountNoLongerExistsException;
 use App\Exception\LabelAlreadyExistsException;
 use App\Exception\LabelLimitReachedException;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Repository\LabelRepository;
+use App\Security\AuthenticationFailureResponder;
 use App\Service\LabelManager;
 use App\Service\LabelNameNormalizer;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -31,6 +33,7 @@ final readonly class LabelController
         private JsonBodyReader $body,
         private ValidatorInterface $validator,
         private UrlGeneratorInterface $urls,
+        private AuthenticationFailureResponder $unauthenticated,
     ) {
     }
 
@@ -59,6 +62,9 @@ final readonly class LabelController
 
         try {
             $label = $this->manager->create($user, $input->name);
+        } catch (AccountNoLongerExistsException) {
+            // Compte supprimé pendant la requête : même 401 que pour tout appelant non authentifié.
+            return $this->unauthenticated->start($request);
         } catch (LabelLimitReachedException) {
             return $this->conflict('Vous avez atteint le maximum de 50 étiquettes.');
         } catch (LabelAlreadyExistsException) {

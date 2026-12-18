@@ -10,9 +10,16 @@ namespace App\Service;
  */
 final readonly class LabelNameNormalizer
 {
+    private const NORMALIZABLE_MAX_BYTES = 1000;
+
     /** NFC, suites d'espaces Unicode (\p{Zs}) réduites à une espace, espaces d'extrémité retirées. */
     public function display(string $name): string
     {
+        // Nom démesuré : pas de normalisation coûteuse, le validateur le refuse (30 caractères au plus).
+        if (\strlen($name) > self::NORMALIZABLE_MAX_BYTES) {
+            return $name;
+        }
+
         $nfc = \Normalizer::normalize($name, \Normalizer::FORM_C);
         if (false === $nfc) {
             $nfc = $name;

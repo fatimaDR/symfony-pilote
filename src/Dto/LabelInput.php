@@ -20,8 +20,12 @@ final readonly class LabelInput
             new Assert\NotNull(message: 'Le nom est obligatoire.'),
             new Assert\Type(type: 'string', message: 'Le nom doit être une chaîne de caractères.'),
             new Assert\Regex(
-                pattern: '/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u',
-                message: 'Le nom ne doit pas contenir de retour à la ligne, de tabulation ni de caractère de contrôle.',
+                // Motif d'interdiction, sans ancre : `$` laisserait passer un saut de ligne final. Contrôles, séparateurs
+                // de ligne et caractères de format (\p{Cf}) sont refusés, sauf U+200D (liant des emoji composés)
+                // et U+E0020 à U+E007F (drapeaux régionaux).
+                pattern: '/[\p{Cc}\p{Zl}\p{Zp}]|(?![\x{200D}\x{E0020}-\x{E007F}])\p{Cf}/u',
+                match: false,
+                message: 'Le nom ne doit pas contenir de retour à la ligne, de tabulation ni de caractère de contrôle ou invisible.',
             ),
             new Assert\NotBlank(message: 'Le nom ne doit pas être vide.', normalizer: 'trim'),
             new Assert\Regex(

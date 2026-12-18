@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Dto\TaskView;
 use App\Entity\User;
+use App\Exception\TaskNoLongerExistsException;
 use App\Exception\UnknownLabelException;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
@@ -79,9 +80,11 @@ final readonly class TaskWriteController
         }
 
         try {
-            $this->manager->update($task, $input);
+            $task = $this->manager->update($task, $input);
         } catch (UnknownLabelException) {
             return self::unknownLabel();
+        } catch (TaskNoLongerExistsException) {
+            return new ProblemResponse(404);
         }
 
         return new JsonResponse(TaskView::fromTask($task));

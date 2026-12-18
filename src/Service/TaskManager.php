@@ -10,10 +10,11 @@ use App\Entity\Task;
 use App\Entity\User;
 use App\Enum\TaskPriority;
 use App\Enum\TaskStatus;
+use App\Exception\TaskNoLongerExistsException;
 use App\Exception\UnknownLabelException;
 use App\Repository\LabelRepository;
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
-use Doctrine\DBAL\LockMode;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -47,8 +48,12 @@ final readonly class TaskManager
                 $this->em->persist($task);
                 $this->em->flush();
             });
-        } catch (ForeignKeyConstraintViolationException) {
+        } catch (ForeignKeyConstraintViolationException $e) {
             // Étiquette supprimée entre la vérification et l'écriture : la transaction est annulée.
+            // Sans `labelIds`, aucune étiquette n'est écrite : la violation a une autre cause, on la laisse remonter.
+            if (null === $labels) {
+                throw $e;
+            }
             $this->registry->resetManager();
 
             throw new UnknownLabelException();
@@ -60,31 +65,68 @@ final readonly class TaskManager
     /**
      * Avec `labelIds`, le remplacement se fait sous verrou de la ligne de la tâche : les remplacements
      * simultanés passent l'un après l'autre, l'ensemble final est celui d'une seule demande.
+     * Renvoie la tâche à présenter : après un interblocage, c'est une instance rechargée.
      *
      * @throws UnknownLabelException
+     * @throws TaskNoLongerExistsException si la tâche a été supprimée pendant la requête
      */
-    public function update(Task $task, TaskInput $input): void
+    public function update(Task $task, TaskInput $input): Task
     {
         $labels = $this->resolveLabels($task->getOwner(), $input);
         if (null === $labels) {
             $this->apply($task, $input);
             $this->em->flush();
 
-            return;
+            return $task;
         }
 
+        $taskId = (int) $task->getId();
         try {
-            $this->em->wrapInTransaction(function () use ($task, $input, $labels): void {
-                $this->em->lock($task, LockMode::PESSIMISTIC_WRITE);
-                $this->apply($task, $input);
-                $task->replaceLabels($labels);
-                $this->em->flush();
-            });
+            try {
+                $this->replaceUnderLock($task, $input, $labels);
+            } catch (RetryableException) {
+                // Interblocage avec la suppression d'une étiquette : la transaction est annulée, un seul nouvel
+                // essai (même modèle que la suppression de compte). Un second échec reste une erreur 500.
+                $this->registry->resetManager();
+                $task = $this->em->find(Task::class, $taskId);
+                if (null === $task) {
+                    throw new TaskNoLongerExistsException();
+                }
+                $labels = $this->resolveLabels($task->getOwner(), $input);
+                \assert(null !== $labels);
+                $this->replaceUnderLock($task, $input, $labels);
+            }
         } catch (ForeignKeyConstraintViolationException) {
             $this->registry->resetManager();
 
             throw new UnknownLabelException();
+        } catch (TaskNoLongerExistsException $e) {
+            $this->registry->resetManager();
+
+            throw $e;
         }
+
+        return $task;
+    }
+
+    /**
+     * @param list<Label> $labels
+     *
+     * @throws TaskNoLongerExistsException
+     */
+    private function replaceUnderLock(Task $task, TaskInput $input, array $labels): void
+    {
+        $this->em->wrapInTransaction(function () use ($task, $input, $labels): void {
+            // Le verrou est pris en SQL pour savoir si la ligne existe encore ; `EntityManager::lock` ne le dit pas.
+            $found = $this->em->getConnection()->fetchOne('SELECT id FROM task WHERE id = ? FOR UPDATE', [$task->getId()]);
+            if (false === $found) {
+                throw new TaskNoLongerExistsException();
+            }
+
+            $this->apply($task, $input);
+            $task->replaceLabels($labels);
+            $this->em->flush();
+        });
     }
 
     public function delete(Task $task): void

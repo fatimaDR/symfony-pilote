@@ -55,6 +55,14 @@ final class LabelNameNormalizerTest extends TestCase
         self::assertSame($expected, $this->normalizer->key($input));
     }
 
+    public function testAnOversizedNameIsReturnedUntouched(): void
+    {
+        $name = '  '.str_repeat('a', 1000).'  ';
+
+        self::assertSame($name, $this->normalizer->display($name));
+        self::assertSame('a', $this->normalizer->display('  a  '));
+    }
+
     public function testCafeVariantsShareTheSameKey(): void
     {
         $keys = array_map($this->normalizer->key(...), ['Café', 'CAFE', 'café', "Cafe\u{0301}"]);
