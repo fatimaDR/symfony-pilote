@@ -196,7 +196,7 @@ function LabelRow({ label, onRenamed, onMissing, onDelete }: RowProps) {
         </button>
         <button
           type="button"
-          className="button button-secondary"
+          className="button button-secondary button-quiet-danger"
           aria-label={`Supprimer l'étiquette ${label.name}`}
           onClick={() => onDelete(label)}
         >
