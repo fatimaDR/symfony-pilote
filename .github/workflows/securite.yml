@@ -33,8 +33,9 @@ jobs:
           coverage: none
           tools: composer:v2
 
-      # --locked lit composer.lock : aucune installation nécessaire.
+      # --locked lit backend/composer.lock : aucune installation nécessaire.
       - name: Chercher les failles connues
+        working-directory: backend
         run: composer audit --locked
 
   audit-npm:
@@ -50,8 +51,9 @@ jobs:
         with:
           node-version: '26.13.0'
 
-      # npm audit lit package-lock.json : node_modules n'est pas installé.
+      # npm audit lit frontend/package-lock.json : node_modules n'est pas installé.
       - name: Chercher les failles connues
+        working-directory: frontend
         run: npm audit --audit-level=low
 
   secrets:
