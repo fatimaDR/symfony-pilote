@@ -2,9 +2,9 @@
 
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { ALICE, expect, showNotFoundScreen, signInAs, test } from './support';
+import { ALICE, API_ORIGIN, expect, FRONTEND_ORIGIN, showNotFoundScreen, signInAs, test } from './support';
 
-const REGISTRY = `${process.cwd()}/docs/registre-traitements.md`;
+const REGISTRY = `${process.cwd()}/../docs/registre-traitements.md`;
 const PRIVACY = '/donnees-personnelles';
 
 /** Puces d'une section « ## titre » du registre, dans l'ordre (jusqu'au prochain titre de niveau 2). */
@@ -101,7 +101,7 @@ test.describe('Page « Données personnelles » (CA86, CA94)', () => {
       expect(levels[index]).toBeLessThanOrEqual((levels[index - 1] ?? 0) + 1);
     }
     expect(await page.locator('main img, main iframe, main script, main link').count()).toBe(0);
-    expect([...origins]).toEqual(['http://127.0.0.1:8001']);
+    expect([...origins].sort()).toEqual([FRONTEND_ORIGIN]); // la page seule : aucune autre origine, ni tierce ni API
   });
 });
 
@@ -187,7 +187,7 @@ test.describe('Rien de plus collecté (CA118, essai 8)', () => {
     expect(await page.evaluate(() => document.cookie)).toBe('');
     expect(await page.evaluate(() => localStorage.length)).toBe(0);
     expect(setCookies).toEqual([]);
-    expect([...origins].filter((origin) => origin.startsWith('blob:') === false)).toEqual(['http://127.0.0.1:8001']);
+    expect([...origins].filter((origin) => origin.startsWith('blob:') === false).sort()).toEqual([FRONTEND_ORIGIN, API_ORIGIN]); // la page et l'API, rien d'autre (CA220)
   });
 });
 

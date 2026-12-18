@@ -1,36 +1,23 @@
 import { defineConfig } from '@playwright/test';
+import { API_ORIGIN, API_PORT, commun, FRONTEND_ORIGIN, frontendServer } from './playwright.commun.config.ts';
 
-// Le serveur de test est lancé ici. Lancer `npm run build` avant : les tests utilisent public/build/.
+// Configuration complète : deux serveurs, dont l'API réelle en environnement test pour le parcours réel (CA210).
+// PHPUnit et ces tests ne tournent jamais en même temps : ils partagent la base pilote_test.
 // variables_order=EGPCS : sans lui, php -S peut ignorer APP_ENV et utiliser la base de développement (ADR 004, essai 4).
-const PORT = 8001;
-
 export default defineConfig({
-  testDir: './tests/web',
-  testMatch: '**/*.spec.ts',
+  ...commun,
   globalSetup: './tests/web/global-setup.ts',
-  workers: 1,
-  fullyParallel: false,
-  retries: 0,
-  forbidOnly: true,
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
-  reporter: [['list']],
-  outputDir: 'test-results',
-  use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
-    channel: 'chrome',
-    trace: 'off',
-    screenshot: 'off',
-    video: 'off',
-    locale: 'fr-FR',
-  },
-  webServer: {
-    command: `php -d variables_order=EGPCS -S 127.0.0.1:${PORT} -t public`,
-    url: `http://127.0.0.1:${PORT}/connexion`,
-    env: { APP_ENV: 'test' },
-    reuseExistingServer: false,
-    timeout: 30_000,
-    stdout: 'ignore',
-    stderr: 'ignore',
-  },
+  webServer: [
+    {
+      command: `php -d variables_order=EGPCS -S 127.0.0.1:${API_PORT} -t public`,
+      cwd: '../backend',
+      url: `${API_ORIGIN}/api/tasks`, // 401 sans jeton : l'API répond
+      env: { APP_ENV: 'test', CORS_ALLOW_ORIGIN: FRONTEND_ORIGIN },
+      reuseExistingServer: false,
+      timeout: 30_000,
+      stdout: 'ignore',
+      stderr: 'ignore',
+    },
+    frontendServer,
+  ],
 });

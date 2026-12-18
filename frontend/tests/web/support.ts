@@ -1,7 +1,20 @@
 // Outils communs : API simulée par page.route, diagnostics (console, CSP) et connexion rapide.
-// Aucune requête /api/ ne doit atteindre le serveur : tout passe par FakeApi.handle().
+// Aucune requête /api/ ne doit atteindre un serveur : tout passe par FakeApi.handle().
+// La page est servie par l'aperçu (4173) et appelle l'API sur une autre origine (8001) : la simulation ajoute donc aux
+// réponses les en-têtes CORS du backend (ADR 007). Une requête /api/ envoyée à l'origine de la page est un défaut (CA190).
 
 import { expect, test as base, type BrowserContext, type Page, type Route } from '@playwright/test';
+
+/** Origine de la page (aperçu du build de test) et origine de l'API (ADR 007). */
+export const FRONTEND_ORIGIN = 'http://127.0.0.1:4173';
+export const API_ORIGIN = 'http://127.0.0.1:8001';
+
+/** En-têtes CORS du backend (nelmio_cors.yaml) pour l'origine du frontend de test. */
+export const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': FRONTEND_ORIGIN,
+  'Access-Control-Expose-Headers': 'Retry-After',
+  Vary: 'Origin',
+};
 
 export const PASSWORD = 'mot-de-passe-long-1';
 export const ALICE = 'alice@example.com';
@@ -105,6 +118,8 @@ export class FakeApi {
   readonly calls: ApiCall[] = [];
   /** Requêtes /api/ que ni une règle ni le comportement par défaut ne prévoyaient. */
   readonly unexpected: string[] = [];
+  /** Préflights OPTIONS que page.route a vus (essai 14 : Chrome les traite sans les passer à page.route). */
+  readonly preflights: string[] = [];
   readonly users = new Map<string, string>();
   readonly tokens = new Map<string, string>();
   /** Corps JSON envoyés par GET /api/account/export, dans l'ordre. */
@@ -118,6 +133,7 @@ export class FakeApi {
   private pending = 0;
 
   async install(context: BrowserContext): Promise<void> {
+    // Toutes les origines : une requête /api/ vers la page elle-même doit être vue et refusée, pas servie par l'aperçu.
     await context.route(/\/api\//, (route) => this.handle(route));
   }
 
@@ -253,6 +269,28 @@ export class FakeApi {
   private async process(route: Route): Promise<void> {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.origin !== API_ORIGIN) {
+      // Un appel d'API envoyé ailleurs que sur l'origine de l'API (CA190) : refusé et signalé.
+      this.unexpected.push(`${request.method()} ${url.origin}${url.pathname}`);
+      await route.fulfill({ status: 599, body: 'appel d\'API hors de l\'origine de l\'API' }).catch(() => undefined);
+      return;
+    }
+    if (request.method() === 'OPTIONS') {
+      // Comme le backend (Nelmio) : succès sans corps, sans jeton, sans compter dans les calls.
+      this.preflights.push(url.pathname);
+      await route
+        .fulfill({
+          status: 204,
+          headers: {
+            ...CORS_HEADERS,
+            'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
+            'Access-Control-Allow-Headers': 'authorization, content-type',
+            'Access-Control-Max-Age': '600',
+          },
+        })
+        .catch(() => undefined);
+      return;
+    }
     const header = request.headers().authorization;
     const text = request.postData();
     let body: unknown;
@@ -290,7 +328,7 @@ export class FakeApi {
     await route
       .fulfill({
         status: reply.status,
-        headers: reply.headers,
+        headers: { ...CORS_HEADERS, ...reply.headers },
         contentType: reply.body === undefined ? undefined : (reply.contentType ?? 'application/json'),
         body: reply.body === undefined ? undefined : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body),
       })
@@ -720,8 +758,8 @@ export async function listedTitles(page: Page): Promise<string[]> {
 }
 
 /**
- * Affiche l'écran « Page introuvable » : le serveur ne sert qu'une liste fermée d'adresses (les autres donnent sa
- * propre 404), cet écran n'existe donc que par navigation interne. On change l'adresse sans recharger la page.
+ * Affiche l'écran « Page introuvable » : le frontend sert la page pour toute adresse (statut 200, CA208) ; ici on change
+ * l'adresse sans recharger la page, pour garder la session et l'état en cours.
  */
 export async function showNotFoundScreen(page: Page): Promise<void> {
   await page.evaluate(() => {

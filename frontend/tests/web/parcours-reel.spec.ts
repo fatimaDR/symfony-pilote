@@ -1,12 +1,15 @@
-// Parcours avec la vraie API et la base pilote_test (ADR 004) : vérifie que la simulation suit le contrat.
+// Parcours avec la vraie API et la base pilote_test (ADR 004, 007) : vérifie que la simulation suit le contrat.
+// La page est servie par l'aperçu (4173), l'API tourne sur 8001 : ce sont de vrais appels entre deux origines, donc le CORS (CA211).
 // Le serveur tourne en environnement test (global-setup.ts refuse sinon). Aucune donnée de la base de développement.
 
 import type { APIRequestContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { expect, withDiagnostics as test } from './support';
+import { API_ORIGIN, expect, FRONTEND_ORIGIN, withDiagnostics as test } from './support';
 
+/** Le backend est un autre dossier : les commandes de la console s'y exécutent (le test part du dossier frontend). */
+const BACKEND = '../backend';
 const PASSWORD = 'mot-de-passe-reel-1';
 
 function uniqueEmail(label: string): string {
@@ -16,7 +19,7 @@ function uniqueEmail(label: string): string {
 /** Les limites d'inscription (5 par heure) sont comptées dans le cache : on les remet à zéro avant le parcours. */
 function clearRateLimiters(): void {
   execFileSync('php', ['bin/console', 'cache:pool:clear', 'cache.rate_limiter', '--env=test'], {
-    cwd: process.cwd(),
+    cwd: BACKEND,
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -25,7 +28,7 @@ function clearRateLimiters(): void {
 /** Lecture seule sur la base de test (SELECT) : nombre de lignes, pour vérifier les cascades. */
 function countInTestDatabase(sql: string): number {
   const output = execFileSync('php', ['bin/console', 'dbal:run-sql', '--env=test', `SELECT CONCAT('N=', COUNT(*)) AS n FROM ${sql}`], {
-    cwd: process.cwd(),
+    cwd: BACKEND,
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -80,14 +83,31 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
 
   test.afterAll(async ({ playwright }) => {
     // Nettoyage même si le parcours a échoué à mi-chemin.
-    const request = await playwright.request.newContext({ baseURL: 'http://127.0.0.1:8001' });
+    const request = await playwright.request.newContext({ baseURL: API_ORIGIN });
     await removeAccount(request, owner);
     await removeAccount(request, stranger);
     await request.dispose();
   });
 
-  test('inscription, connexion, tâches, déconnexion, reconnexion et suppression du compte', async ({ page, request }) => {
+  test('inscription, connexion, tâches, déconnexion, reconnexion et suppression du compte', async ({ page, playwright }) => {
     test.setTimeout(120_000);
+    // Appels directs à l'API (autre origine que la page) : baseURL 8001.
+    const request = await playwright.request.newContext({ baseURL: API_ORIGIN });
+
+    // CA190, CA211 : tout ce que la page envoie à /api/ part vers 8001, jamais vers 4173 ; les réponses portent le CORS.
+    const pageApiCalls: string[] = [];
+    const pageApiResponses: { url: string; allowOrigin: string | undefined; vary: string | undefined }[] = [];
+    page.on('request', (sent) => {
+      if (new URL(sent.url()).pathname.startsWith('/api/')) {
+        pageApiCalls.push(`${sent.method()} ${new URL(sent.url()).origin}`);
+      }
+    });
+    page.on('response', (received) => {
+      if (new URL(received.url()).pathname.startsWith('/api/')) {
+        const headers = received.headers();
+        pageApiResponses.push({ url: received.url(), allowOrigin: headers['access-control-allow-origin'], vary: headers.vary });
+      }
+    });
 
     // Un autre utilisateur, avec une tâche, pour vérifier le refus d'accès (créé par l'API : il compte dans la limite d'inscription).
     const registerOther = await request.post('/api/register', { data: { email: stranger, password: PASSWORD } });
@@ -210,7 +230,7 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     await page.getByRole('button', { name: "Renommer l'étiquette Travail" }).click();
     await page.getByLabel("Nouveau nom de l'étiquette « Travail »").fill('TRAVAIL');
     await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.locator('li.label-item', { hasText: 'TRAVAIL' })).toBeVisible();
+    await expect(page.locator('li.label-item', { hasText: /TRAVAIL/ })).toBeVisible();
 
     // CA147 : attachement depuis le formulaire de la tâche, la liste montre le nom en texte
     await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Liste' }).click();
@@ -306,7 +326,11 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     const closed = page.waitForResponse((response) => response.url().endsWith('/api/logout'));
     await page.getByRole('button', { name: 'Se déconnecter' }).click();
     await expect(page).toHaveURL('/connexion');
-    expect((await closed).status()).toBe(204);
+    // Essai 15 (ADR 007) : la déconnexion keepalive, entre deux origines et après préflight, répond 204 ; le jeton est ensuite refusé.
+    const logout = await closed;
+    expect(logout.status()).toBe(204);
+    expect(logout.url()).toBe(`${API_ORIGIN}/api/logout`);
+    expect(logout.headers()['access-control-allow-origin']).toBe(FRONTEND_ORIGIN);
     await page.goBack();
     await expect(page.getByRole('heading', { level: 1, name: 'Connexion' })).toBeVisible();
     await expect(page.locator('li.task')).toHaveCount(0);
@@ -376,5 +400,50 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await expect(page.getByRole('alert')).toHaveText('Identifiants incorrects.');
     expect(await page.context().cookies()).toEqual([]);
+
+    // CA190, CA211 : bilan des appels du navigateur. Tous vers 8001, aucun vers 4173 ; le CORS est présent sur chacun,
+    // y compris les 401, 403, 404 et 422 réels vus plus haut (CA196).
+    expect(pageApiCalls.length).toBeGreaterThan(20);
+    expect([...new Set(pageApiCalls.map((call) => call.split(' ')[1]))]).toEqual([API_ORIGIN]);
+    expect(pageApiCalls.filter((call) => call.endsWith(FRONTEND_ORIGIN))).toEqual([]);
+    expect(pageApiCalls).toContain(`POST ${API_ORIGIN}`);
+    expect(pageApiCalls).toContain(`PATCH ${API_ORIGIN}`);
+    expect(pageApiCalls).toContain(`DELETE ${API_ORIGIN}`);
+    expect(pageApiResponses.length).toBeGreaterThan(20);
+    for (const received of pageApiResponses) {
+      expect(received.allowOrigin, received.url).toBe(FRONTEND_ORIGIN);
+      expect(received.vary ?? '', received.url).toMatch(/Origin/i);
+    }
+    await request.dispose();
   });
+
+  test('CA195 : l\'API réelle ne répond aucun Access-Control-Allow-* à une origine non autorisée, et reste en 401 sans jeton', async ({ playwright }) => {
+    const request = await playwright.request.newContext({ baseURL: API_ORIGIN });
+    for (const origin of ['http://localhost:4173', 'http://127.0.0.1:5173', 'null']) {
+      const call = await request.get('/api/tasks', { headers: { Origin: origin } });
+      expect(call.status(), origin).toBe(401);
+      expect(Object.keys(call.headers()).filter((name) => name.startsWith('access-control-allow-')), origin).toEqual([]);
+      const preflight = await request.fetch('/api/tasks', {
+        method: 'OPTIONS',
+        headers: { Origin: origin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+      });
+      expect(Object.keys(preflight.headers()).filter((name) => name.startsWith('access-control-allow-')), `préflight ${origin}`).toEqual([]);
+    }
+    const allowed = await request.fetch('/api/tasks', {
+      method: 'OPTIONS',
+      headers: { Origin: FRONTEND_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' },
+    });
+    expect(allowed.status()).toBeLessThan(300); // sans jeton : pas de 401 pour un préflight (CA194)
+    expect(allowed.headers()['access-control-allow-origin']).toBe(FRONTEND_ORIGIN);
+    expect(allowed.headers()['access-control-allow-credentials']).toBeUndefined();
+    await request.dispose();
+  });
+
+  test('essai 4 (ADR 004) : le serveur de l\'API est en environnement test (/_error/500 répond 404)', async ({ playwright }) => {
+    const request = await playwright.request.newContext({ baseURL: API_ORIGIN });
+    expect((await request.get('/_error/500')).status()).toBe(404);
+    expect((await request.get('/connexion')).status()).toBe(404); // CA206 : le backend ne sert plus de page
+    await request.dispose();
+  });
+
 });

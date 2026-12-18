@@ -449,8 +449,9 @@ test.describe('Tâche introuvable ou d\'autrui (CA71, CA72)', () => {
     expect(api.calls.filter((call) => /\/api\/tasks\/\d+/.test(call.path))).toHaveLength(0);
   });
 
-  test('Adresse inconnue du routeur (ex. /taches/abc) : la page n\'est pas servie par le serveur (404)', async ({ request }) => {
-    const response = await request.get('/taches/abc');
-    expect(response.status()).toBe(404);
+  test('Adresse inconnue du routeur (ex. /taches/abc) : réponse 200 et écran « Page introuvable » (CA208, question 4)', async ({ page }) => {
+    const response = await page.goto('/taches/abc');
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1, name: 'Page introuvable' })).toBeVisible();
   });
 });
