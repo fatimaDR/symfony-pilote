@@ -34,6 +34,14 @@ php bin/console doctrine:migrations:migrate --no-interaction
 
 MySQL écoute sur `127.0.0.1:3307`. L'utilisateur de développement n'a pas le droit `DROP`.
 
+Sur une base déjà migrée (version avec les étiquettes), la personne qui utilise le projet lance la migration des étiquettes sur sa base de développement :
+
+```
+php bin/console doctrine:migrations:migrate
+```
+
+Elle est dans `migrations/Version20261218021934.php` et crée les tables `label` et `task_label`. Aucune table existante n'est modifiée.
+
 Interface web : installez les paquets npm, puis compilez l'interface.
 
 ```
@@ -64,10 +72,11 @@ Les écrans sont servis par le même serveur que l'API, à ces adresses :
 | `/` | Accueil |
 | `/inscription` | Inscription |
 | `/connexion` | Connexion |
-| `/taches` | Liste des tâches, avec filtre par statut et pages |
+| `/taches` | Liste des tâches, avec filtre par statut, filtre par étiquettes et pages |
 | `/taches/nouvelle` | Création d'une tâche |
-| `/taches/{id}` | Modification d'une tâche |
+| `/taches/{id}` | Modification d'une tâche, avec le choix de ses étiquettes |
 | `/compte` | Compte, avec téléchargement de ses données et suppression du compte |
+| `/etiquettes` | Étiquettes : liste avec nombre de tâches, création, renommage, suppression |
 | `/donnees-personnelles` | Données personnelles : texte fixe, accessible sans connexion |
 
 Une autre adresse répond 404.
@@ -90,6 +99,13 @@ Navigateurs visés : les deux dernières versions de Chrome, Edge, Firefox et Sa
 | DELETE | `/api/tasks/{id}` | Jeton | 204 | 401, 404 |
 | POST | `/api/account/delete` | Jeton | 204 | 400, 401, 403, 415, 422, 429 |
 | GET | `/api/account/export` | Jeton | 200 | 401, 429 |
+| GET | `/api/labels` | Jeton | 200 | 401 |
+| POST | `/api/labels` | Jeton | 201 (+ `Location`) | 400, 401, 409, 415, 422 |
+| GET | `/api/labels/{id}` | Jeton | 200 | 401, 404 |
+| PATCH | `/api/labels/{id}` | Jeton | 200 | 400, 401, 404, 409, 415, 422 |
+| DELETE | `/api/labels/{id}` | Jeton | 204 | 401, 404 |
+
+Les routes `/api/labels/{id}` n'acceptent qu'un identifiant de 1 à 10 chiffres. Les étiquettes sont décrites dans la section « Étiquettes » plus bas.
 
 « Jeton » signifie : en-tête `Authorization: Bearer <jeton>`. Le jeton vient de `/api/login`.
 
@@ -157,7 +173,7 @@ Un jeton absent, inconnu, mal formé, expiré ou déjà fermé donne `401` (mêm
 
 ### Suppression de compte
 
-Supprime le compte du jeton présenté, avec toutes ses tâches et tous ses jetons. Le mot de passe du compte est demandé pour confirmer. Le compte visé est toujours celui du jeton : aucun identifiant ni e-mail n'est lu dans la requête.
+Supprime le compte du jeton présenté, avec toutes ses tâches, ses étiquettes et tous ses jetons. Le mot de passe du compte est demandé pour confirmer. Le compte visé est toujours celui du jeton : aucun identifiant ni e-mail n'est lu dans la requête.
 
 Requête :
 
@@ -172,7 +188,7 @@ Authorization: Bearer <jeton>
 
 Réponse, `204 No Content`, sans corps.
 
-La suppression est immédiate et définitive. Le compte, ses tâches et tous ses jetons sont effacés ensemble : les connexions ouvertes sur tous les appareils cessent de fonctionner. L'e-mail peut servir à une nouvelle inscription aussitôt ; la nouvelle inscription repart d'un compte vide.
+La suppression est immédiate et définitive. Le compte, ses tâches, ses étiquettes et tous ses jetons sont effacés ensemble : les connexions ouvertes sur tous les appareils cessent de fonctionner. L'e-mail peut servir à une nouvelle inscription aussitôt ; la nouvelle inscription repart d'un compte vide.
 
 Mauvais mot de passe : `403` avec le détail `Mot de passe incorrect.`, et rien n'est supprimé. Le mot de passe n'a pas de règle de longueur ici : un mot de passe trop court est simplement incorrect.
 
@@ -180,7 +196,7 @@ Limite : 5 tentatives par minute et par compte, quel que soit le jeton ou l'adre
 
 ### Export des données
 
-Renvoie un fichier JSON avec l'e-mail du compte du jeton et toutes ses tâches. Le compte visé est toujours celui du jeton : aucun paramètre de la requête n'est lu (`?email=` ou `?id=` n'ont aucun effet). Pas de corps.
+Renvoie un fichier JSON avec l'e-mail du compte du jeton, ses étiquettes et toutes ses tâches. Le compte visé est toujours celui du jeton : aucun paramètre de la requête n'est lu (`?email=` ou `?id=` n'ont aucun effet). Pas de corps.
 
 Requête :
 
@@ -198,6 +214,9 @@ Réponse, `200 OK`. Le corps est un JSON indenté, avec les accents non échapp�
     "account": {
         "email": "alice@example.com"
     },
+    "labels": [
+        {"id": 1, "name": "Urgent"}
+    ],
     "tasks": [
         {
             "id": 1,
@@ -205,13 +224,15 @@ Réponse, `200 OK`. Le corps est un JSON indenté, avec les accents non échapp�
             "description": null,
             "status": "a_faire",
             "priority": "haute",
-            "dueDate": "2027-01-31"
+            "dueDate": "2027-01-31",
+            "labels": [{"id": 1, "name": "Urgent"}]
         }
     ]
 }
 ```
 
 - `exportedAt` : date et heure de l'export, au format ISO 8601 avec fuseau.
+- `labels` : toutes les étiquettes du compte, triées par nom, y compris celles qu'aucune tâche ne porte. Sans étiquette, la liste est `[]`.
 - `tasks` : toutes les tâches du compte, de la plus récente à la plus ancienne, sans pagination. Sans tâche, la liste est `[]`.
 - Les champs de chaque tâche sont ceux de la réponse de `GET /api/tasks`. Le mot de passe et les jetons ne sont jamais inclus.
 
@@ -245,7 +266,7 @@ Authorization: Bearer <jeton>
 Réponse, `201 Created`, avec l'en-tête `Location: /api/tasks/1` :
 
 ```json
-{"id": 1, "title": "Acheter du lait", "description": null, "status": "a_faire", "priority": "haute", "dueDate": "2027-01-31"}
+{"id": 1, "title": "Acheter du lait", "description": null, "status": "a_faire", "priority": "haute", "dueDate": "2027-01-31", "labels": []}
 ```
 
 Seul `title` est obligatoire. Les valeurs par défaut sont `status` = `a_faire` et `priority` = `normale`. Règles :
@@ -255,6 +276,9 @@ Seul `title` est obligatoire. Les valeurs par défaut sont `status` = `a_faire` 
 - `status` : `a_faire`, `en_cours` ou `terminee`.
 - `priority` : `basse`, `normale` ou `haute`.
 - `dueDate` : date `AAAA-MM-JJ`, passée ou future, ou `null`.
+- `labelIds` : facultatif, liste d'identifiants d'étiquettes du compte. Absent, la tâche n'a aucune étiquette. Règles dans la section « Étiquettes ».
+
+Chaque réponse de tâche contient aussi `labels` : la liste des étiquettes de la tâche, sous la forme `{"id": 1, "name": "Urgent"}`, triée par nom. Ce champ est ajouté à toutes les réponses de tâches (création, lecture, modification, liste, export).
 
 ### Lister les tâches
 
@@ -271,7 +295,7 @@ Réponse, `200 OK` :
 ```json
 {
   "items": [
-    {"id": 1, "title": "Acheter du lait", "description": null, "status": "a_faire", "priority": "haute", "dueDate": "2027-01-31"}
+    {"id": 1, "title": "Acheter du lait", "description": null, "status": "a_faire", "priority": "haute", "dueDate": "2027-01-31", "labels": []}
   ],
   "page": 1,
   "perPage": 20,
@@ -280,6 +304,69 @@ Réponse, `200 OK` :
 ```
 
 Les tâches sont classées de la plus récente à la plus ancienne, 20 par page. `status` est facultatif. Une page au-delà de la dernière renvoie `items` vide, avec le vrai `total`.
+
+`label` est facultatif et peut être répété pour filtrer par étiquettes (`?label=1&label=2`). Règles dans la section « Étiquettes ». Le `total` et les pages tiennent compte de ce filtre.
+
+### Étiquettes
+
+Chaque compte a ses étiquettes. Une étiquette n'a qu'un nom ; on l'attache aux tâches avec `labelIds`. Toutes les routes `/api/labels` demandent un jeton.
+
+Créer une étiquette :
+
+```http
+POST /api/labels HTTP/1.1
+Host: 127.0.0.1:8000
+Content-Type: application/json
+Authorization: Bearer <jeton>
+
+{"name": "Urgent"}
+```
+
+Réponse, `201 Created`, avec l'en-tête `Location: /api/labels/1` :
+
+```json
+{"id": 1, "name": "Urgent", "taskCount": 0}
+```
+
+- `GET /api/labels` renvoie `{"items": [...]}`, trié par nom sans tenir compte de la casse ni des accents, sans pagination (50 au plus). Chaque élément a `id`, `name` et `taskCount` (nombre de tâches qui portent l'étiquette).
+- `GET /api/labels/{id}` renvoie une étiquette, `200`.
+- `PATCH /api/labels/{id}` avec `{"name": "..."}` renomme l'étiquette et renvoie `200` avec la même forme. Renommer en changeant seulement la casse est permis.
+- `DELETE /api/labels/{id}` supprime l'étiquette et la retire des tâches, qui sont conservées. Réponse `204`, sans corps.
+
+Une étiquette d'un autre compte et une étiquette inexistante ou supprimée donnent la même réponse : `404`.
+
+**Règles du nom** (création et renommage) :
+
+- 1 à 30 caractères visibles. Un emoji composé compte pour un seul caractère. Au-delà, `422`.
+- Les espaces de début et de fin sont retirés, et une suite d'espaces est remplacée par une seule espace. Un nom vide, ou fait seulement d'espaces ou de caractères invisibles, est refusé (`422`).
+- Refusés (`422`) : les caractères de contrôle, dont la tabulation et le retour à la ligne, les séparateurs de ligne et de paragraphe, et les caractères invisibles de mise en forme. Font exception les caractères nécessaires aux emoji composés.
+- Doublons : deux noms qui ne diffèrent que par la casse ou les accents sont le même nom. « Café », « CAFE » et « café » sont donc identiques. Le second est refusé (`409`).
+- Plafond : 50 étiquettes par compte. La 51e est refusée (`409`). Si une demande est à la fois un doublon et la 51e, la réponse est le plafond.
+
+**Étiquettes d'une tâche** (`labelIds`, dans `POST /api/tasks` et `PATCH /api/tasks/{id}`) :
+
+- Liste d'entiers positifs, 10 au plus. Les doublons sont ignorés. Un texte, un décimal, un booléen ou `null` à la place d'un entier donne `422`.
+- Le remplacement est complet : la liste envoyée devient l'ensemble des étiquettes de la tâche. `labelIds: []` retire toutes les étiquettes. Sans `labelIds`, les étiquettes ne changent pas.
+- Une étiquette inconnue, supprimée ou d'un autre compte donne `422` sur `labelIds` (« Étiquette inconnue. »). Rien n'est enregistré.
+
+**Filtre par étiquettes** (`GET /api/tasks`) :
+
+- `label` se répète : `?label=1&label=2`. Seules les tâches qui portent toutes les étiquettes données sont renvoyées (ET). 5 étiquettes au plus, les doublons sont ignorés.
+- `label[]=1` est refusé (`422`), comme une valeur vide ou non numérique.
+- Une étiquette inconnue, supprimée ou d'un autre compte donne `422` sur `label` (« Étiquette inconnue. »).
+
+**Erreurs de `/api/labels`** :
+
+- `400` : corps JSON illisible, ou JSON qui n'est pas un objet.
+- `401` : même réponse que pour les autres routes protégées.
+- `404` : étiquette inexistante, supprimée ou d'un autre compte.
+- `409` : nom déjà utilisé, ou plafond de 50 atteint. Le corps est `application/problem+json` ; pour un doublon, il contient une violation sur `name`.
+- `415` : corps sans `Content-Type: application/json`.
+- `422` : nom invalide. Le corps liste la violation sur `name`.
+
+**Export et suppression** : l'export contient la liste `labels` (voir « Export des données »). La suppression du compte efface aussi ses étiquettes et leurs liens avec les tâches.
+
+**Interface** : l'écran `/etiquettes` permet de créer, renommer et supprimer ses étiquettes. Le formulaire de tâche affiche une case par étiquette (10 au plus). La liste des tâches a un filtre par étiquettes (5 au plus).
 
 ## Erreurs
 
@@ -305,7 +392,8 @@ Les autres codes :
 - `400` : corps JSON illisible, ou JSON qui n'est pas un objet.
 - `401` : jeton absent, inconnu, mal formé, expiré ou déjà fermé par une déconnexion, ou identifiants refusés. La réponse est identique dans les deux cas de connexion.
 - `403` : mot de passe incorrect pour la suppression de compte (`/api/account/delete`). La réponse ne dit rien de plus.
-- `404` : tâche inexistante ou appartenant à un autre utilisateur. La réponse est la même dans les deux cas.
+- `404` : tâche ou étiquette inexistante, ou appartenant à un autre utilisateur. La réponse est la même dans tous ces cas.
+- `409` : nom d'étiquette déjà utilisé (sans tenir compte de la casse ni des accents), ou plafond de 50 étiquettes atteint. Voir « Étiquettes ».
 - `415` : corps envoyé sans `Content-Type: application/json`.
 - `429` : trop de tentatives de connexion, d'inscription, de suppression de compte ou d'export. L'en-tête `Retry-After` indique le délai en secondes.
 
@@ -322,7 +410,8 @@ Les autres codes :
 - Pas de plafond du nombre de jetons par utilisateur.
 - HTTPS est obligatoire dès que l'API n'est plus sur le poste local.
 - Les tâches n'ont pas de date de création.
-- La migration n'a pas de retour arrière (`down()` est refusé) : une correction passe par une nouvelle migration.
+- La migration `Version20261216000034` (tables `app_user`, `access_token` et `task`) n'a pas de retour arrière (`down()` est refusé) : une correction passe par une nouvelle migration.
+- La migration `Version20261218021934` (tables `label` et `task_label`) a un `down()`, prévu pour une base de test. Le compte de développement n'a pas le droit `DROP` : sur la base de développement, ce `down()` échoue.
 - Le projet n'utilise que des comptes fictifs. Avant toute ouverture au public, il reste à faire (lot 2) :
   - planifier `app:purge-expired` toutes les heures chez l'hébergeur, et prouver que la tâche tourne ;
   - traiter les comptes inactifs et la prévenance des personnes concernées ;
@@ -335,6 +424,13 @@ Les autres codes :
   - le compteur de tentatives n'est pas atomique : des requêtes simultanées peuvent dépasser 5 essais ;
   - qui détient un jeton volé peut bloquer la suppression une minute à la fois, jusqu'à l'expiration du jeton (une heure) ;
   - si la suppression répond `500` (rare : le second essai a aussi échoué), reconnectez-vous ou réessayez. En cas d'interblocage, l'instruction est annulée : le compte existe toujours.
+
+### Étiquettes
+
+- Un second interblocage pendant la modification d'une tâche avec `labelIds` donne une erreur `500`. Il n'y a qu'un seul nouvel essai après le premier interblocage.
+- Pas de limitation de débit sur les écritures d'étiquettes (création, renommage, suppression).
+- « ☀️ » et « ☀ » ont la même clé : le second est refusé comme doublon du premier. Le retrait des signes d'accent confond aussi, dans certaines écritures (devanagari, arabe), deux noms qui ne diffèrent que par un signe combinant.
+- Les réponses JSON de l'API n'ont pas l'en-tête `X-Content-Type-Options: nosniff`, sauf l'export. Ce point existait avant les étiquettes et touche toute l'API.
 
 ### Interface web
 
