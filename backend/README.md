@@ -1,38 +1,40 @@
-# symfony-pilote
+# symfony-pilote : backend (API)
 
 API de gestion des tâches personnelles, où chaque utilisateur organise son travail. Chaque utilisateur a un compte et ne voit que ses propres tâches.
 
-Il y a désormais une interface web en plus de l'API. Elle est servie à la même adresse, par le même serveur.
+Ce dossier est une application à part, en Symfony. Il ne sert que l'API, sous `/api`, et aucune page HTML. L'interface web est dans [../frontend/README.md](../frontend/README.md). Vue d'ensemble du dépôt : [../README.md](../README.md).
 
-Les spécifications et la décision d'architecture sont dans `docs/specs/001-gestion-taches.md` et `docs/adr/001-api-gestion-taches.md`.
+Les spécifications et les décisions d'architecture sont dans `../docs/`. Les liens ci-dessous pointent vers ce dossier :
 
-La déconnexion et la limitation des inscriptions sont décrites dans la [spécification 002](docs/specs/002-deconnexion-limite-inscriptions.md) et dans l'[ADR 002](docs/adr/002-deconnexion-limite-inscriptions.md).
-
-La suppression de compte est décrite dans la [spécification 003](docs/specs/003-suppression-compte.md) et dans l'[ADR 003](docs/adr/003-suppression-compte.md).
-
-L'interface web est décrite dans la [spécification 004](docs/specs/004-interface-web.md) et dans l'[ADR 004](docs/adr/004-interface-web.md).
-
-La protection des données personnelles (lot 1) est décrite dans la [spécification 005](docs/specs/005-rgpd.md) et dans l'[ADR 005](docs/adr/005-rgpd.md). La section « Données personnelles » plus bas dit ce qui est fait et ce qui reste à faire.
+- API de tâches : [spécification 001](../docs/specs/001-gestion-taches.md) et [ADR 001](../docs/adr/001-api-gestion-taches.md) ;
+- déconnexion et limite des inscriptions : [spécification 002](../docs/specs/002-deconnexion-limite-inscriptions.md) et [ADR 002](../docs/adr/002-deconnexion-limite-inscriptions.md) ;
+- suppression de compte : [spécification 003](../docs/specs/003-suppression-compte.md) et [ADR 003](../docs/adr/003-suppression-compte.md) ;
+- interface web : [spécification 004](../docs/specs/004-interface-web.md) et [ADR 004](../docs/adr/004-interface-web.md) ;
+- protection des données personnelles (lot 1) : [spécification 005](../docs/specs/005-rgpd.md) et [ADR 005](../docs/adr/005-rgpd.md). La section « Données personnelles » plus bas dit ce qui est fait et ce qui reste à faire ;
+- étiquettes : [spécification 006](../docs/specs/006-etiquettes.md) et [ADR 006](../docs/adr/006-etiquettes.md) ;
+- séparation du frontend et du backend : [spécification 007](../docs/specs/007-separation-front-back.md) et [ADR 007](../docs/adr/007-separation-front-back.md).
 
 ## Prérequis
 
-- PHP 8.4 avec les extensions `intl`, `mbstring`, `pdo_mysql` et `zip`
+- PHP 8.4 avec les extensions `ctype`, `iconv`, `intl`, `mbstring`, `pdo_mysql` et `zip`
 - Composer 2
-- Node 26 et npm (le champ `engines` de `package.json` demande Node 26 ou plus récent)
 - Docker Desktop
 
 ## Installation
 
+Toutes les commandes se lancent depuis le dossier `backend/`.
+
 ```
+cd backend
 composer install
 php bin/preparer-env.php
 docker compose up -d --wait
 php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-`preparer-env.php` crée les fichiers de configuration locaux (`.env.docker.local`, `.env.local`, `.env.test.local`) avec des mots de passe aléatoires. Ils ne sont jamais versionnés. Le script refuse de modifier les fichiers qui existent déjà.
+`preparer-env.php` écrit dans ce dossier (`backend/`) les fichiers de configuration locaux `.env.docker.local`, `.env.local` et `.env.test.local`, avec des mots de passe aléatoires. Ils ne sont jamais versionnés. Le script refuse de modifier les fichiers qui existent déjà et n'affiche aucun mot de passe.
 
-MySQL écoute sur `127.0.0.1:3307`. L'utilisateur de développement n'a pas le droit `DROP`.
+`docker compose` lit `compose.yaml` de ce dossier. MySQL écoute sur `127.0.0.1:3307` et le nom du projet Compose est `symfony-pilote`. L'utilisateur de développement n'a pas le droit `DROP`.
 
 Sur une base déjà migrée (version avec les étiquettes), la personne qui utilise le projet lance la migration des étiquettes sur sa base de développement :
 
@@ -42,48 +44,39 @@ php bin/console doctrine:migrations:migrate
 
 Elle est dans `migrations/Version20261218021934.php` et crée les tables `label` et `task_label`. Aucune table existante n'est modifiée.
 
-Interface web : installez les paquets npm, puis compilez l'interface.
+Ce dossier ne contient pas de paquets npm. L'interface se compile et se lance dans [../frontend/](../frontend/).
 
-```
-npm ci --ignore-scripts
-npm run build
-```
+## Base et migrations
 
-`npm ci` installe les versions fixées dans `package-lock.json` et n'exécute pas les scripts d'installation des paquets. `npm run build` vérifie les types puis compile l'interface dans `public/build/`, dossier non versionné.
+- Base de développement : `pilote`. Base de test : `pilote_test`, utilisée par PHPUnit et par le parcours réel du frontend (Doctrine ajoute le suffixe `_test`).
+- Migrations dans `migrations/` : `Version20261216000034.php` (tables `app_user`, `access_token` et `task`) et `Version20261218021934.php` (tables `label` et `task_label`).
 
 ## Lancement local
 
-Le serveur PHP intégré suffit à lancer l'API et l'interface, une fois `npm run build` fait (voir Installation).
-
 ```
+cd backend
 php -S 127.0.0.1:8000 -t public
 ```
 
-L'API répond alors sur `http://127.0.0.1:8000/api/...`. L'interface web est sur `http://127.0.0.1:8000/`. La base doit être lancée et migrée (voir Installation).
+L'API répond alors sur `http://127.0.0.1:8000/api/...`. La base doit être lancée et migrée (voir Installation). Les adresses hors `/api` répondent `404`.
 
-Pour modifier l'interface, lancez `npm run dev` dans un autre terminal. Il recompile `public/build/` à chaque modification. La page ne se recharge pas seule : rechargez-la à la main.
+Ce serveur ne sert ni l'interface ni ses fichiers. Pour l'interface, lancez le frontend (voir [../frontend/README.md](../frontend/README.md)) : il appelle cette adresse et doit être autorisé par CORS, comme décrit ci-dessous.
 
-## Interface web
+## CORS : origine de l'interface
 
-Les écrans sont servis par le même serveur que l'API, à ces adresses :
+L'API n'accepte les appels du navigateur que venant d'une seule origine, celle de l'interface. Ce réglage est la variable d'environnement `CORS_ALLOW_ORIGIN` :
 
-| Adresse | Écran |
-|---|---|
-| `/` | Accueil |
-| `/inscription` | Inscription |
-| `/connexion` | Connexion |
-| `/taches` | Liste des tâches, avec filtre par statut, filtre par étiquettes et pages |
-| `/taches/nouvelle` | Création d'une tâche |
-| `/taches/{id}` | Modification d'une tâche, avec le choix de ses étiquettes |
-| `/compte` | Compte, avec téléchargement de ses données et suppression du compte |
-| `/etiquettes` | Étiquettes : liste avec nombre de tâches, création, renommage, suppression |
-| `/donnees-personnelles` | Données personnelles : texte fixe, accessible sans connexion |
+- Valeur de développement : `http://127.0.0.1:5173`. Elle est écrite dans `backend/.env.dist`, lu par Symfony quand `backend/.env` n'existe pas. Pour une autre origine, changez la variable dans l'environnement du terminal ou dans un fichier local.
+- Une origine exacte : schéma `http` ou `https`, un hôte, un port facultatif. Pas de chemin, pas de barre finale (`http://127.0.0.1:5173/` est refusé), pas de requête, pas de fragment, pas d'identifiants, et jamais `*`.
+- `localhost:5173` est une autre origine que `127.0.0.1:5173` : elle est refusée. Ouvrez l'interface sur `http://127.0.0.1:5173`.
+- Valeur absente, vide ou invalide : le CORS est fermé. Aucune origine n'est autorisée, et les réponses n'ont aucun en-tête `Access-Control-Allow-*`.
+- Une origine autorisée reçoit `Access-Control-Allow-Origin` égal à cette origine exacte, et `Vary: Origin`. Cela vaut aussi pour les erreurs (401, 404, 409, 422, 429, 500).
+- Méthodes autorisées : `GET`, `POST`, `PATCH`, `DELETE`. En-têtes autorisés : `authorization` et `content-type`. Durée de cache du préflight : 600 secondes.
+- Pas d'identifiants : pas de cookie, pas de `Access-Control-Allow-Credentials`.
+- Seul l'en-tête `Retry-After` est exposé au navigateur (il sert à afficher le délai d'un `429`).
+- Le préflight `OPTIONS` ne demande pas de jeton et ne compte dans aucune limite de débit.
 
-Une autre adresse répond 404.
-
-La connexion reste active quand on recharge la page dans le même onglet, pendant une heure au plus. Dans un nouvel onglet, ou après avoir fermé le navigateur, il faut se reconnecter.
-
-Navigateurs visés : les deux dernières versions de Chrome, Edge, Firefox et Safari. Seul Chrome est testé automatiquement (voir Tests).
+Les tests de ce comportement sont dans `tests/Functional/CorsTest.php` et `tests/Unit/Cors/AllowedOriginEnvVarProcessorTest.php`.
 
 ## Routes
 
@@ -366,7 +359,7 @@ Une étiquette d'un autre compte et une étiquette inexistante ou supprimée don
 
 **Export et suppression** : l'export contient la liste `labels` (voir « Export des données »). La suppression du compte efface aussi ses étiquettes et leurs liens avec les tâches.
 
-**Interface** : l'écran `/etiquettes` permet de créer, renommer et supprimer ses étiquettes. Le formulaire de tâche affiche une case par étiquette (10 au plus). La liste des tâches a un filtre par étiquettes (5 au plus).
+**Interface** : l'écran `/etiquettes` de l'interface permet de créer, renommer et supprimer ses étiquettes. Le formulaire de tâche affiche une case par étiquette (10 au plus). La liste des tâches a un filtre par étiquettes (5 au plus). Voir [../frontend/README.md](../frontend/README.md).
 
 ## Erreurs
 
@@ -409,6 +402,8 @@ Les autres codes :
   - les compteurs sont dans un cache fichier local : ils ne sont pas partagés entre plusieurs serveurs.
 - Pas de plafond du nombre de jetons par utilisateur.
 - HTTPS est obligatoire dès que l'API n'est plus sur le poste local.
+- Une seule origine est autorisée par CORS (`CORS_ALLOW_ORIGIN`). Servir l'interface depuis une autre adresse demande de changer cette configuration.
+- Les adresses HTML de l'ancien serveur (`/`, `/connexion`, `/taches`, etc.) répondent `404` : le backend ne sert plus de page.
 - Les tâches n'ont pas de date de création.
 - La migration `Version20261216000034` (tables `app_user`, `access_token` et `task`) n'a pas de retour arrière (`down()` est refusé) : une correction passe par une nouvelle migration.
 - La migration `Version20261218021934` (tables `label` et `task_label`) a un `down()`, prévu pour une base de test. Le compte de développement n'a pas le droit `DROP` : sur la base de développement, ce `down()` échoue.
@@ -432,33 +427,19 @@ Les autres codes :
 - « ☀️ » et « ☀ » ont la même clé : le second est refusé comme doublon du premier. Le retrait des signes d'accent confond aussi, dans certaines écritures (devanagari, arabe), deux noms qui ne diffèrent que par un signe combinant.
 - Les réponses JSON de l'API n'ont pas l'en-tête `X-Content-Type-Options: nosniff`, sauf l'export. Ce point existait avant les étiquettes et touche toute l'API.
 
-### Interface web
-
-Trois limites acceptées par la cliente (ADR 004, section 5) :
-
-- Onglet dupliqué ou rouvert : certains navigateurs copient la session dans le nouvel onglet ou la restaurent. Elle reste valable jusqu'à une heure. Sur un appareil partagé, déconnectez-vous.
-- Déconnexion sans réseau : l'appareil oublie le jeton, mais le serveur l'accepte jusqu'à son expiration.
-- Coupure pendant une création : la tâche a pu être enregistrée. Réessayer peut la créer une seconde fois, l'API ne l'empêche pas.
-
-Autres points :
-
-- Les fichiers de `public/build/` sont servis par `php -S` sans en-têtes de sécurité ni règle de cache. Les en-têtes ne sont posés que sur la page HTML.
-- Avant tout autre serveur que ce serveur local, il faut `APP_ENV=prod` et `APP_DEBUG=0`, reposer les en-têtes (y compris sur `/build/`), ajouter HTTPS et renvoyer les adresses inconnues vers `index.php`.
-- Ces contrôles ne sont pas automatisés, et ne sont pas tous faits : lecteur d'écran, Firefox, Safari, téléphone réel.
-
 ## Données personnelles
 
-Cette section résume le lot 1 de la [spécification 005](docs/specs/005-rgpd.md). Les points qui restent sont dans « Limites connues ».
+Cette section résume le lot 1 de la [spécification 005](../docs/specs/005-rgpd.md). Les points qui restent sont dans « Limites connues ».
 
 ### Page et registre
 
-- La page `/donnees-personnelles` est accessible sans connexion. Elle est liée depuis le pied de page et juste après le formulaire d'inscription.
+- La page `/donnees-personnelles` est servie par l'interface (voir [../frontend/README.md](../frontend/README.md)). Elle est accessible sans connexion. Elle est liée depuis le pied de page et juste après le formulaire d'inscription.
 - Le responsable, le contact, l'hébergeur, les destinataires et la base légale sont marqués « À compléter par la cliente ». Ces textes sont à remplir, puis à relire par une personne compétente, avant toute ouverture au public.
-- Le registre `docs/registre-traitements.md` contient les listes « Données traitées » et « Durées de conservation ». La page reprend les mêmes puces. Le test `tests/web/donnees-personnelles.spec.ts` lit le registre, compare les deux listes à la page et échoue en cas d'écart. Il tourne avec `npm run test:web`.
+- Le registre `../docs/registre-traitements.md` contient les listes « Données traitées » et « Durées de conservation ». La page reprend les mêmes puces. Le test `frontend/tests/web/donnees-personnelles.spec.ts` lit le registre, compare les deux listes à la page et échoue en cas d'écart. Il tourne avec `npm run test:web`, lancé depuis `frontend/`.
 
 ### Purge des données expirées
 
-La commande suivante :
+La commande suivante, depuis `backend/` :
 
 ```
 php bin/console app:purge-expired
@@ -472,7 +453,7 @@ Elle affiche le nombre de jetons supprimés, sans donnée personnelle. Son code 
 Il faut la lancer **toutes les heures**. Sinon, les durées de 24 heures indiquées dans le registre ne sont pas tenues. La planification chez l'hébergeur n'est pas faite (lot 2). En local, on peut utiliser le Planificateur de tâches Windows ou cron. Exemple de ligne cron, à lancer à la minute 0 de chaque heure :
 
 ```
-0 * * * * cd /chemin/vers/symfony-pilote && php bin/console app:purge-expired --no-interaction >/dev/null 2>&1
+0 * * * * cd /chemin/vers/symfony-pilote/backend && php bin/console app:purge-expired --no-interaction >/dev/null 2>&1
 ```
 
 Adaptez le chemin et le binaire `php` à l'hébergeur, et lancez la commande sous le même utilisateur système que le serveur web : sinon elle ne peut pas élaguer les fichiers des compteurs et renvoie un code d'échec. Avec cette ligne, une erreur n'est visible nulle part : vérifiez de temps en temps que les jetons expirés disparaissent.
@@ -488,7 +469,7 @@ Adaptez le chemin et le binaire `php` à l'hébergeur, et lancez la commande sou
 ### Journaux
 
 - **Erreurs de l'API** : pour une erreur 500 sur `/api`, `src/EventListener/ApiExceptionListener.php` écrit une ligne avec la classe, le code, le fichier et la ligne de l'erreur, sans message. Ce listener pose la réponse avant le gestionnaire d'exceptions de Symfony (`ErrorListener`), qui n'écrit donc rien de plus pour `/api` : `tests/Functional/LogPrivacyTest.php` vérifie qu'une erreur 500 simulée ne laisse qu'une seule ligne, sans son message.
-- **Hors API** (pages de l'interface, adresses inconnues, méthode refusée) : le gestionnaire de Symfony écrit l'erreur avec son message, par exemple `No route found for "GET <adresse>"`. L'adresse demandée figure donc dans le journal, sans la partie qui suit `?`.
+- **Hors API** (adresses inconnues, méthode refusée) : le gestionnaire de Symfony écrit l'erreur avec son message, par exemple `No route found for "GET <adresse>"`. L'adresse demandée figure donc dans le journal, sans la partie qui suit `?`.
 - **Sortie** : sans Monolog, le journal est écrit dans `error_log` de PHP : le terminal avec `php -S`, ou le fichier défini par `error_log` dans `php.ini`. Par défaut, seuls les messages de niveau `error` et plus sont écrits.
 - **Rotation** : aucune. L'application ne découpe ni n'efface son journal. Il grossit jusqu'à être purgé à la main ou par l'hébergeur (à établir au lot 2).
 - **Tests** : `var/log/test.log` est vidé à chaque lancement de PHPUnit (`tests/bootstrap.php`) et au début de chaque test de `LogPrivacyTest`.
@@ -497,7 +478,7 @@ Adaptez le chemin et le binaire `php` à l'hébergeur, et lancez la commande sou
 
 `compose.yaml` lance MySQL avec `--disable-log-bin` (service `db`) : le journal binaire est désactivé, donc il ne garde plus les lignes supprimées.
 
-Sur un volume existant, les anciens fichiers `binlog.*` restent sur le disque. Il faut les vider **avant** de relancer le conteneur avec la nouvelle configuration :
+Sur un volume existant, les anciens fichiers `binlog.*` restent sur le disque. Il faut les vider **avant** de relancer le conteneur avec la nouvelle configuration. Depuis `backend/` :
 
 1. Arrêter l'application (le serveur `php -S`).
 2. Avec le conteneur encore en place, lancer :
@@ -516,24 +497,23 @@ La commande efface l'historique binaire et rien d'autre : les données de la bas
 
 ## Tests
 
+Depuis `backend/` :
+
 ```
 php bin/phpunit
 ```
 
 Les tests utilisent la base `pilote_test`, jamais `pilote`. Avant chaque lancement, ils suppriment puis recréent le schéma de `pilote_test` avec les migrations. Ils ont donc besoin de MySQL lancé (voir Installation).
 
-Tests de l'interface web (Playwright) :
+Les tests CORS sont dans `tests/Functional/CorsTest.php` et `tests/Unit/Cors/AllowedOriginEnvVarProcessorTest.php`.
 
-```
-npm run build
-npm run test:web
-```
+Le parcours réel de l'interface (`npm run test:web`, dans `frontend/`) utilise aussi `pilote_test`. Ne le lancez pas en même temps que `php bin/phpunit`.
 
-`npm run test:web` vérifie d'abord les types des tests, puis lance Playwright avec le Chrome déjà installé sur le poste : aucun navigateur n'est téléchargé. Playwright lance un serveur sur `127.0.0.1:8001` en environnement `test`. Avant les tests, il vérifie que `/_error/500` répond 404 (cette route n'existe qu'en développement) et s'arrête sinon. Un parcours utilise la vraie API et la base `pilote_test`.
-
-Ne lancez pas `npm run test:web` en même temps que `php bin/phpunit` : les deux utilisent `pilote_test`.
+Les tests de l'interface (Playwright) sont décrits dans [../frontend/README.md](../frontend/README.md).
 
 ## Arrêt
+
+Depuis `backend/` :
 
 ```
 docker compose stop
