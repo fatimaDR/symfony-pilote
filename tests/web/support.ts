@@ -19,6 +19,14 @@ export interface FakeTask {
   status: Status;
   priority: Priority;
   dueDate: string | null;
+  /** Identifiants des étiquettes attachées (ADR 006). */
+  labelIds: number[];
+}
+
+export interface FakeLabel {
+  id: number;
+  owner: string;
+  name: string;
 }
 
 export interface ApiCall {
@@ -74,10 +82,23 @@ function isRealDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function toView(task: FakeTask): Omit<FakeTask, 'owner'> {
-  const { owner: _owner, ...view } = task;
-  return view;
+/** Clé de doublon (ADR 006) : pliage de casse puis retrait des accents. */
+export function labelKey(name: string): string {
+  return name.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
 }
+
+/** Nom affiché : NFC, espaces réduites à une, extrémités retirées. */
+function displayName(name: string): string {
+  return name.normalize('NFC').replace(/\p{Zs}+/gu, ' ').trim();
+}
+
+function graphemes(text: string): number {
+  return [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(text)].length;
+}
+
+export const UNKNOWN_LABEL = 'Étiquette inconnue.';
+export const LABEL_EXISTS = 'Cette étiquette existe déjà.';
+export const LABEL_MAX = 'Vous avez atteint le maximum de 50 étiquettes.';
 
 /** Simulation du contrat de l'API (README) : mêmes statuts, mêmes textes de validation. */
 export class FakeApi {
@@ -89,9 +110,12 @@ export class FakeApi {
   /** Corps JSON envoyés par GET /api/account/export, dans l'ordre. */
   readonly exports: string[] = [];
   tasks: FakeTask[] = [];
+  labels: FakeLabel[] = [];
   private nextTaskId = 1;
+  private nextLabelId = 1;
   private nextToken = 1;
   private rules: Rule[] = [];
+  private pending = 0;
 
   async install(context: BrowserContext): Promise<void> {
     await context.route(/\/api\//, (route) => this.handle(route));
@@ -122,10 +146,46 @@ export class FakeApi {
       status: 'a_faire',
       priority: 'normale',
       dueDate: null,
+      labelIds: [],
       ...overrides,
     };
     this.tasks.push(task);
     return task;
+  }
+
+  addLabel(owner: string, name: string): FakeLabel {
+    const label: FakeLabel = { id: this.nextLabelId++, owner, name };
+    this.labels.push(label);
+    return label;
+  }
+
+  /** Attache des étiquettes (par objet) à une tâche. */
+  attach(task: FakeTask, ...labels: FakeLabel[]): void {
+    task.labelIds = labels.map((label) => label.id);
+  }
+
+  removeLabel(id: number): void {
+    this.labels = this.labels.filter((label) => label.id !== id);
+    for (const task of this.tasks) {
+      task.labelIds = task.labelIds.filter((value) => value !== id);
+    }
+  }
+
+  private labelsOf(owner: string): FakeLabel[] {
+    return this.labels.filter((label) => label.owner === owner).sort((a, b) => labelKey(a.name).localeCompare(labelKey(b.name)));
+  }
+
+  private toView(task: FakeTask): Record<string, unknown> {
+    const { owner: _owner, labelIds, ...view } = task;
+    const labels = this.labels
+      .filter((label) => labelIds.includes(label.id))
+      .sort((a, b) => labelKey(a.name).localeCompare(labelKey(b.name)))
+      .map((label) => ({ id: label.id, name: label.name }));
+    return { ...view, labels };
+  }
+
+  private summary(label: FakeLabel): { id: number; name: string; taskCount: number } {
+    return { id: label.id, name: label.name, taskCount: this.tasks.filter((task) => task.labelIds.includes(label.id)).length };
   }
 
   addTasks(owner: string, count: number, overrides: (index: number) => Partial<Omit<FakeTask, 'id' | 'owner'>> = () => ({})): FakeTask[] {
@@ -164,7 +224,33 @@ export class FakeApi {
 
   // --- Traitement ---
 
+  /**
+   * Attend que les requêtes déclenchées par l'ouverture d'un écran soient parties et traitées (au plus 1,5 s).
+   * Les formulaires de tâche lisent la liste des étiquettes à l'ouverture : sans cette attente, un jeton révoqué
+   * aussitôt après l'ouverture ferait échouer cette lecture, et non l'action que le test veut observer.
+   */
+  async settled(): Promise<void> {
+    const deadline = Date.now() + 1_500;
+    let seen = -1;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      if (this.pending === 0 && this.calls.length === seen) {
+        return;
+      }
+      seen = this.calls.length;
+    }
+  }
+
   private async handle(route: Route): Promise<void> {
+    this.pending += 1;
+    try {
+      await this.process(route);
+    } finally {
+      this.pending -= 1;
+    }
+  }
+
+  private async process(route: Route): Promise<void> {
     const request = route.request();
     const url = new URL(request.url());
     const header = request.headers().authorization;
@@ -231,7 +317,7 @@ export class FakeApi {
       this.tokens.delete(call.token);
       return { status: 204 };
     }
-    if (path.startsWith('/api/tasks') || path === '/api/account/delete' || path === '/api/account/export') {
+    if (path.startsWith('/api/tasks') || path.startsWith('/api/labels') || path === '/api/account/delete' || path === '/api/account/export') {
       if (owner === null) {
         return problem(401, 'Une authentification valide est requise.');
       }
@@ -240,6 +326,31 @@ export class FakeApi {
       }
       if (method === 'POST' && path === '/api/account/delete') {
         return this.deleteAccount(owner, call.body);
+      }
+      if (path === '/api/labels') {
+        if (method === 'GET') {
+          return { status: 200, body: { items: this.labelsOf(owner).map((label) => this.summary(label)) } };
+        }
+        if (method === 'POST') {
+          return this.createLabel(owner, call.body);
+        }
+      }
+      const labelMatch = /^\/api\/labels\/(\d+)$/.exec(path);
+      if (labelMatch?.[1] !== undefined) {
+        const label = this.labels.find((candidate) => candidate.id === Number(labelMatch[1]) && candidate.owner === owner);
+        if (label === undefined) {
+          return problem(404, 'La ressource demandée est introuvable.');
+        }
+        if (method === 'GET') {
+          return { status: 200, body: this.summary(label) };
+        }
+        if (method === 'PATCH') {
+          return this.renameLabel(owner, label, call.body);
+        }
+        if (method === 'DELETE') {
+          this.removeLabel(label.id);
+          return { status: 204 };
+        }
       }
       if (method === 'GET' && path === '/api/tasks') {
         return this.list(owner, call.query);
@@ -254,7 +365,7 @@ export class FakeApi {
           return problem(404, 'La ressource demandée est introuvable.');
         }
         if (method === 'GET') {
-          return { status: 200, body: toView(task) };
+          return { status: 200, body: this.toView(task) };
         }
         if (method === 'PATCH') {
           return this.update(task, call.body);
@@ -310,6 +421,7 @@ export class FakeApi {
     }
     this.users.delete(owner);
     this.tasks = this.tasks.filter((task) => task.owner !== owner);
+    this.labels = this.labels.filter((label) => label.owner !== owner);
     for (const [token, email] of this.tokens) {
       if (email === owner) {
         this.tokens.delete(token);
@@ -323,8 +435,9 @@ export class FakeApi {
     const tasks = this.tasks
       .filter((task) => task.owner === owner)
       .sort((a, b) => b.id - a.id)
-      .map(toView);
-    const text = JSON.stringify({ exportedAt: new Date().toISOString(), account: { email: owner }, tasks }, null, 4);
+      .map((task) => this.toView(task));
+    const labels = this.labelsOf(owner).map((label) => ({ id: label.id, name: label.name }));
+    const text = JSON.stringify({ exportedAt: new Date().toISOString(), account: { email: owner }, labels, tasks }, null, 4);
     this.exports.push(text);
     return {
       status: 200,
@@ -348,16 +461,93 @@ export class FakeApi {
     if (status !== null && !['a_faire', 'en_cours', 'terminee'].includes(status)) {
       violations.push({ propertyPath: 'status', title: 'Le statut doit être a_faire, en_cours ou terminee.' });
     }
+    const wanted = query.getAll('label');
+    const distinct = [...new Set(wanted.map((value) => (/^[1-9][0-9]{0,9}$/.test(value) ? value : "?" + value)))];
+    const known = new Set(this.labelsOf(owner).map((label) => String(label.id)));
+    if (distinct.length > 5 || distinct.some((value) => !known.has(value))) {
+      violations.push({ propertyPath: 'label', title: UNKNOWN_LABEL });
+    }
     if (violations.length > 0) {
       return problem(422, 'Les données envoyées sont invalides.', violations);
     }
     const perPage = 20;
     const number = page === null ? 1 : Number(page);
     const matching = this.tasks
-      .filter((task) => task.owner === owner && (status === null || task.status === status))
+      .filter(
+        (task) =>
+          task.owner === owner &&
+          (status === null || task.status === status) &&
+          distinct.every((id) => task.labelIds.includes(Number(id))),
+      )
       .sort((a, b) => b.id - a.id);
-    const items = matching.slice((number - 1) * perPage, number * perPage).map(toView);
+    const items = matching.slice((number - 1) * perPage, number * perPage).map((task) => this.toView(task));
     return { status: 200, body: { items, page: number, perPage, total: matching.length } };
+  }
+
+  /** Contrôle de `labelIds` : forme, 10 au plus, propriété (même message pour inconnue, supprimée ou d'autrui). */
+  private checkLabelIds(owner: string, body: unknown): { violations: Violation[]; ids: number[] | undefined } {
+    if (!isRecord(body) || !('labelIds' in body)) {
+      return { violations: [], ids: undefined };
+    }
+    const value = body.labelIds;
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'number' || !Number.isInteger(item) || item < 1)) {
+      return { violations: [{ propertyPath: 'labelIds', title: 'La liste des étiquettes doit contenir des identifiants entiers positifs.' }], ids: undefined };
+    }
+    const ids = [...new Set(value as number[])];
+    if (ids.length > 10) {
+      return { violations: [{ propertyPath: 'labelIds', title: 'Une tâche porte 10 étiquettes au plus.' }], ids: undefined };
+    }
+    const mine = new Set(this.labelsOf(owner).map((label) => label.id));
+    if (ids.some((id) => !mine.has(id))) {
+      return { violations: [{ propertyPath: 'labelIds', title: UNKNOWN_LABEL }], ids: undefined };
+    }
+    return { violations: [], ids };
+  }
+
+  private checkName(body: unknown): { violations: Violation[]; name: string } {
+    const raw = field(body, 'name');
+    if (typeof raw !== 'string') {
+      return { violations: [{ propertyPath: 'name', title: 'Le nom doit être un texte.' }], name: '' };
+    }
+    const name = displayName(raw);
+    if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) {
+      return { violations: [{ propertyPath: 'name', title: "Le nom ne doit pas contenir de caractère de contrôle." }], name };
+    }
+    if (name === '') {
+      return { violations: [{ propertyPath: 'name', title: 'Le nom ne doit pas être vide.' }], name };
+    }
+    if (graphemes(name) > 30) {
+      return { violations: [{ propertyPath: 'name', title: 'Le nom ne doit pas dépasser 30 caractères.' }], name };
+    }
+    return { violations: [], name };
+  }
+
+  private createLabel(owner: string, body: unknown): Reply {
+    const { violations, name } = this.checkName(body);
+    if (violations.length > 0) {
+      return problem(422, 'Les données envoyées sont invalides.', violations);
+    }
+    // « maximum atteint » passe avant « existe déjà » (ADR 006).
+    if (this.labelsOf(owner).length >= 50) {
+      return problem(409, 'Conflit.', [{ propertyPath: 'name', title: LABEL_MAX }]);
+    }
+    if (this.labelsOf(owner).some((label) => labelKey(label.name) === labelKey(name))) {
+      return problem(409, 'Conflit.', [{ propertyPath: 'name', title: LABEL_EXISTS }]);
+    }
+    const label = this.addLabel(owner, name);
+    return { status: 201, headers: { Location: `/api/labels/${label.id}` }, body: this.summary(label) };
+  }
+
+  private renameLabel(owner: string, label: FakeLabel, body: unknown): Reply {
+    const { violations, name } = this.checkName(body);
+    if (violations.length > 0) {
+      return problem(422, 'Les données envoyées sont invalides.', violations);
+    }
+    if (this.labelsOf(owner).some((other) => other.id !== label.id && labelKey(other.name) === labelKey(name))) {
+      return problem(409, 'Conflit.', [{ propertyPath: 'name', title: LABEL_EXISTS }]);
+    }
+    label.name = name;
+    return { status: 200, body: this.summary(label) };
   }
 
   private validateTask(body: unknown): Violation[] {
@@ -380,7 +570,8 @@ export class FakeApi {
   }
 
   private create(owner: string, body: unknown): Reply {
-    const violations = this.validateTask(body);
+    const checked = this.checkLabelIds(owner, body);
+    const violations = [...this.validateTask(body), ...checked.violations];
     if (violations.length > 0) {
       return problem(422, 'Les données envoyées sont invalides.', violations);
     }
@@ -394,12 +585,14 @@ export class FakeApi {
       status: status === 'en_cours' || status === 'terminee' ? status : 'a_faire',
       priority: priority === 'basse' || priority === 'haute' ? priority : 'normale',
       dueDate: typeof dueDate === 'string' ? dueDate : null,
+      labelIds: checked.ids ?? [],
     });
-    return { status: 201, headers: { Location: `/api/tasks/${task.id}` }, body: toView(task) };
+    return { status: 201, headers: { Location: `/api/tasks/${task.id}` }, body: this.toView(task) };
   }
 
   private update(task: FakeTask, body: unknown): Reply {
-    const violations = this.validateTask(body);
+    const checked = this.checkLabelIds(task.owner, body);
+    const violations = [...this.validateTask(body), ...checked.violations];
     if (violations.length > 0) {
       return problem(422, 'Les données envoyées sont invalides.', violations);
     }
@@ -416,7 +609,10 @@ export class FakeApi {
       task.priority = priority;
     }
     task.dueDate = typeof dueDate === 'string' ? dueDate : null;
-    return { status: 200, body: toView(task) };
+    if (checked.ids !== undefined) {
+      task.labelIds = checked.ids;
+    }
+    return { status: 200, body: this.toView(task) };
   }
 }
 
@@ -496,6 +692,7 @@ export async function signInAs(page: Page, api: FakeApi, email: string, target: 
     [SESSION_KEY, JSON.stringify({ token, expiresAt: Date.now() + 3_600_000 })] as const,
   );
   await page.goto(target);
+  await api.settled();
   return token;
 }
 

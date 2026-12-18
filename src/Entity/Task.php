@@ -7,6 +7,8 @@ namespace App\Entity;
 use App\Enum\TaskPriority;
 use App\Enum\TaskStatus;
 use App\Repository\TaskRepository;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
@@ -15,6 +17,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'idx_task_owner_status', columns: ['owner_id', 'status'])]
 class Task
 {
+    public const MAX_LABELS = 10;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column(type: 'integer', options: ['unsigned' => true])]
@@ -35,6 +39,13 @@ class Task
     #[ORM\Column(name: 'due_date', type: Types::DATE_IMMUTABLE, nullable: true)]
     private ?\DateTimeImmutable $dueDate = null;
 
+    /** @var Collection<int, Label> */
+    #[ORM\ManyToMany(targetEntity: Label::class)]
+    #[ORM\JoinTable(name: 'task_label')]
+    #[ORM\JoinColumn(name: 'task_id', referencedColumnName: 'id', onDelete: 'CASCADE', options: ['unsigned' => true])]
+    #[ORM\InverseJoinColumn(name: 'label_id', referencedColumnName: 'id', onDelete: 'CASCADE', options: ['unsigned' => true])]
+    private Collection $labels;
+
     public function __construct(
         #[ORM\ManyToOne(targetEntity: User::class)]
         #[ORM\JoinColumn(name: 'owner_id', nullable: false, onDelete: 'CASCADE', options: ['unsigned' => true])]
@@ -42,6 +53,7 @@ class Task
         string $title,
     ) {
         $this->title = $title;
+        $this->labels = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -110,6 +122,25 @@ class Task
     public function setDueDate(?\DateTimeImmutable $dueDate): static
     {
         $this->dueDate = $dueDate;
+
+        return $this;
+    }
+
+    /** @return Collection<int, Label> */
+    public function getLabels(): Collection
+    {
+        return $this->labels;
+    }
+
+    /** Remplace l'ensemble : efface tous les liens, puis ajoute (ADR 006, essai 6). @param list<Label> $labels */
+    public function replaceLabels(array $labels): static
+    {
+        $this->labels->clear();
+        foreach ($labels as $label) {
+            if (!$this->labels->contains($label)) {
+                $this->labels->add($label);
+            }
+        }
 
         return $this;
     }

@@ -188,7 +188,9 @@ test.describe('Création et modification (CA65 à CA68)', () => {
   });
 
   test('CA66 : la modification de tous les champs apparaît dans la liste', async ({ page, api }) => {
-    api.addTask(ALICE, { title: 'Ancien titre', description: 'Ancienne description' });
+    const travail = api.addLabel(ALICE, 'Travail');
+    const old = api.addTask(ALICE, { title: 'Ancien titre', description: 'Ancienne description' });
+    api.attach(old, travail);
     await signInAs(page, api, ALICE, '/taches');
     await page.getByRole('link', { name: 'Modifier la tâche Ancien titre' }).click();
 
@@ -214,7 +216,10 @@ test.describe('Création et modification (CA65 à CA68)', () => {
       status: 'terminee',
       priority: 'haute',
       dueDate: '2027-12-31',
+      // CA148 : la liste des étiquettes est chargée, la sélection existante est renvoyée telle quelle.
+      labelIds: [travail.id],
     });
+    await expect(changed).toContainText('Travail');
   });
 
   test('Défaut corrigé : après modification, retour à la liste avec le filtre et la page de départ', async ({ page, api }) => {

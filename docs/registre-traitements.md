@@ -17,8 +17,8 @@ Les exemples de ce document sont fictifs (`example.com`). Tout ce que seule la c
 | Traitement | Finalité | Base légale | Données | Personnes concernées | Destinataires | Durée | Mesures de sécurité | Transferts hors UE |
 |---|---|---|---|---|---|---|---|---|
 | Comptes et connexion | Créer le compte et authentifier l'utilisateur | À compléter par la cliente | Adresse e-mail ; mot de passe haché ; jetons de connexion hachés ; jeton de session gardé dans le navigateur | Utilisateurs inscrits | À compléter par la cliente (hébergeur) | Voir « Durées de conservation » | Mots de passe et jetons hachés ; accès protégé par jeton ; HTTPS avant l'ouverture au public (lot 2) | À compléter par la cliente |
-| Tâches | Permettre à l'utilisateur de gérer ses tâches | À compléter par la cliente | Titre, description, statut, priorité, échéance | Utilisateurs inscrits | À compléter par la cliente (hébergeur) | Tant que le compte existe ; supprimées avec le compte | Chaque utilisateur ne lit que ses propres tâches | À compléter par la cliente |
-| Export des données | Permettre à l'utilisateur de récupérer ses données (accès et portabilité) | À compléter par la cliente | Adresse e-mail et tâches de l'utilisateur, dans un fichier JSON | Utilisateurs inscrits | Le seul utilisateur qui demande son export | Fichier envoyé à l'utilisateur, non conservé par le service | Accès réservé à l'utilisateur connecté ; 5 demandes par heure et par compte ; réponse non mise en cache | À compléter par la cliente |
+| Tâches | Permettre à l'utilisateur de gérer ses tâches | À compléter par la cliente | Titre, description, statut, priorité, échéance, étiquettes attachées (nom saisi librement) | Utilisateurs inscrits | À compléter par la cliente (hébergeur) | Tant que le compte existe ; supprimées avec le compte | Chaque utilisateur ne lit que ses propres tâches | À compléter par la cliente |
+| Export des données | Permettre à l'utilisateur de récupérer ses données (accès et portabilité) | À compléter par la cliente | Adresse e-mail, tâches et étiquettes de l'utilisateur, dans un fichier JSON | Utilisateurs inscrits | Le seul utilisateur qui demande son export | Fichier envoyé à l'utilisateur, non conservé par le service | Accès réservé à l'utilisateur connecté ; 5 demandes par heure et par compte ; réponse non mise en cache | À compléter par la cliente |
 | Limitation des abus (compteurs) | Limiter les tentatives d'inscription, de connexion, de suppression de compte et d'export | À compléter par la cliente | Nombre de tentatives par fenêtre de temps ; adresse IP des inscriptions et des connexions, gardée sous forme d'empreinte | Personnes qui tentent une inscription, une connexion, une suppression ou un export | À compléter par la cliente (hébergeur) | 24 heures au plus après la fin de la fenêtre, une fois la purge planifiée. La purge est écrite, pas encore planifiée (lot 2) | Empreinte ou identifiant de compte, jamais l'IP ni l'e-mail lisibles | À compléter par la cliente |
 | Journaux de l'application | Détecter et corriger les erreurs | À compléter par la cliente | Erreurs internes de l'API : classe, code, fichier, ligne, sans message. Hors API : message de l'exception | Personnes dont la requête provoque une erreur | À compléter par la cliente (hébergeur) | 30 jours visés ; suppression non automatique pour l'instant ; durée chez l'hébergeur à établir | Pas de message dans les lignes de l'API ; hors API, le chemin demandé peut figurer dans la ligne | À compléter par la cliente |
 | Journal binaire MySQL | Aucune (désactivé) | Sans objet | Aucune copie des lignes supprimées | Sans objet | Sans objet | Aucun : le journal est désactivé dans `compose.yaml` | Sans objet | Sans objet |
@@ -31,6 +31,7 @@ Les exemples de ce document sont fictifs (`example.com`). Tout ce que seule la c
 - Jetons de connexion, gardés uniquement sous forme hachée.
 - Jeton de session, gardé dans le navigateur et jamais dans un cookie.
 - Titre, description, statut, priorité et échéance de chaque tâche.
+- Nom de chaque étiquette, saisi librement, et ses liens avec les tâches.
 - Adresse IP des demandes d'inscription et de connexion, gardée sous forme d'empreinte dans les compteurs de limitation.
 - Compteurs de limitation des abus, sans adresse IP ni e-mail lisibles.
 - Journaux de l'API : classe, code, fichier et ligne des erreurs internes, sans message.
@@ -40,7 +41,8 @@ Les exemples de ce document sont fictifs (`example.com`). Tout ce que seule la c
 ## Durées de conservation
 
 - Compte et tâches : conservés tant que le compte existe.
-- Suppression du compte : le compte, ses tâches et ses jetons sont effacés.
+- Suppression du compte : le compte, ses tâches, ses étiquettes et ses jetons sont effacés.
+- Étiquettes : conservées jusqu'à leur suppression par l'utilisateur ou la suppression du compte, sans copie (ni journal binaire, ni sauvegarde).
 - Jetons de connexion : valables une heure.
 - Jetons expirés : supprimés à chaque connexion réussie ; une fois la purge planifiée, au plus tard 24 heures après expiration.
 - Compteurs de limitation : supprimés au plus tard 24 heures après la fin de leur fenêtre, une fois la purge planifiée.

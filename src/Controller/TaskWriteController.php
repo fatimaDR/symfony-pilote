@@ -6,9 +6,13 @@ namespace App\Controller;
 
 use App\Dto\TaskView;
 use App\Entity\User;
+use App\Exception\AccountNoLongerExistsException;
+use App\Exception\TaskNoLongerExistsException;
+use App\Exception\UnknownLabelException;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Repository\TaskRepository;
+use App\Security\AuthenticationFailureResponder;
 use App\Service\TaskInputReader;
 use App\Service\TaskManager;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -28,6 +32,7 @@ final readonly class TaskWriteController
         private JsonBodyReader $body,
         private ValidatorInterface $validator,
         private UrlGeneratorInterface $urls,
+        private AuthenticationFailureResponder $unauthenticated,
     ) {
     }
 
@@ -45,7 +50,14 @@ final readonly class TaskWriteController
             return ProblemResponse::fromViolations($violations);
         }
 
-        $task = $this->manager->create($user, $input);
+        try {
+            $task = $this->manager->create($user, $input);
+        } catch (AccountNoLongerExistsException) {
+            // Compte supprimé pendant la requête : même 401 que pour tout appelant non authentifié.
+            return $this->unauthenticated->start($request);
+        } catch (UnknownLabelException) {
+            return self::unknownLabel();
+        }
 
         return new JsonResponse(
             TaskView::fromTask($task),
@@ -73,7 +85,13 @@ final readonly class TaskWriteController
             return ProblemResponse::fromViolations($violations);
         }
 
-        $this->manager->update($task, $input);
+        try {
+            $task = $this->manager->update($task, $input);
+        } catch (UnknownLabelException) {
+            return self::unknownLabel();
+        } catch (TaskNoLongerExistsException) {
+            return new ProblemResponse(404);
+        }
 
         return new JsonResponse(TaskView::fromTask($task));
     }
@@ -89,5 +107,11 @@ final readonly class TaskWriteController
         $this->manager->delete($task);
 
         return new Response(null, Response::HTTP_NO_CONTENT);
+    }
+
+    /** Même réponse pour une étiquette inexistante, supprimée ou d'autrui (CA154). */
+    private static function unknownLabel(): ProblemResponse
+    {
+        return new ProblemResponse(422, null, [['propertyPath' => 'labelIds', 'title' => 'Étiquette inconnue.']]);
     }
 }

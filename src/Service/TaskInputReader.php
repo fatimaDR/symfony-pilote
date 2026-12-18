@@ -8,7 +8,7 @@ use App\Dto\TaskInput;
 use App\Entity\Task;
 
 /**
- * Construit un TaskInput depuis un objet JSON. Seuls les cinq champs connus sont lus :
+ * Construit un TaskInput depuis un objet JSON. Seuls les six champs connus sont lus :
  * tout autre champ (owner, id, ...) est ignoré, sans erreur.
  */
 final readonly class TaskInputReader
@@ -41,6 +41,8 @@ final readonly class TaskInputReader
             property_exists($data, 'status') ? $data->status : $base->status,
             property_exists($data, 'priority') ? $data->priority : $base->priority,
             property_exists($data, 'dueDate') ? $data->dueDate : $base->dueDate,
+            property_exists($data, 'labelIds') ? $data->labelIds : null,
+            property_exists($data, 'labelIds'),
         );
     }
 }

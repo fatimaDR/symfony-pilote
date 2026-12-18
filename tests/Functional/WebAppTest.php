@@ -17,7 +17,7 @@ final class WebAppTest extends ApiTestCase
     /** @return list<array{string}> */
     public static function pages(): array
     {
-        return [['/'], ['/connexion'], ['/inscription'], ['/compte'], ['/donnees-personnelles'], ['/taches'], ['/taches/12'], ['/taches/nouvelle']];
+        return [['/'], ['/connexion'], ['/inscription'], ['/compte'], ['/donnees-personnelles'], ['/etiquettes'], ['/taches'], ['/taches/12'], ['/taches/nouvelle']];
     }
 
     private function assertWebPage(Response $response): void

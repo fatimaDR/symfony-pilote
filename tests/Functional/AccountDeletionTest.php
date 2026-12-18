@@ -408,6 +408,57 @@ final class AccountDeletionTest extends ApiTestCase
         ];
     }
 
+    /** CA166, CA180 : le compte supprimé emporte étiquettes et liens ; un autre compte reste intact ; réinscription sans étiquette. */
+    public function testDeletionRemovesLabelsAndLinksOfTheAccountOnlyAndRegistrationStartsWithoutLabel(): void
+    {
+        $token = $this->createUserAndToken();
+        $bobToken = $this->createUserAndToken('bob@example.test');
+        $aliceId = $this->userId('alice@example.test');
+        $bobId = $this->userId('bob@example.test');
+        $ids = [];
+        foreach ([[$aliceId, 'a1'], [$aliceId, 'a2'], [$bobId, 'b1']] as [$owner, $name]) {
+            $this->connection()->insert('label', ['owner_id' => $owner, 'name' => $name, 'name_key' => $name]);
+            $ids[$name] = (int) $this->connection()->lastInsertId();
+        }
+        $aliceTask = $this->insertTask('alice@example.test', 'tâche alice');
+        $bobTask = $this->insertTask('bob@example.test', 'tâche bob');
+        $this->connection()->insert('task_label', ['task_id' => $aliceTask, 'label_id' => $ids['a1']]);
+        $this->connection()->insert('task_label', ['task_id' => $bobTask, 'label_id' => $ids['b1']]);
+        // Étiquette sans tâche : elle doit partir par la cascade du compte seule.
+
+        $this->deleteAccount(['password' => self::PASSWORD], $token);
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM label WHERE owner_id = ?', [$aliceId]));
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM task_label WHERE label_id IN (?, ?)', [$ids['a1'], $ids['a2']]));
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM task_label WHERE task_id = ?', [$aliceTask]));
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM label'));
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM task_label'));
+        $this->jsonRequest('GET', '/api/labels', null, $bobToken);
+        self::assertSame([['id' => $ids['b1'], 'name' => 'b1', 'taskCount' => 1]], $this->responseData()['items']);
+
+        $this->jsonRequest('POST', '/api/register', ['email' => 'alice@example.test', 'password' => self::PASSWORD]);
+        self::assertResponseStatusCodeSame(201);
+        $newToken = $this->loginAgain();
+        $this->jsonRequest('GET', '/api/labels', null, $newToken);
+        self::assertSame([], $this->responseData()['items']);
+    }
+
+    /** CA180 : la cascade SQL de task_label.task_id retire les liens d'une tâche supprimée et garde l'étiquette. */
+    public function testDeletingATaskRowRemovesItsLinksAndKeepsTheLabel(): void
+    {
+        $this->createUserAndToken();
+        $this->connection()->insert('label', ['owner_id' => $this->userId('alice@example.test'), 'name' => 'x', 'name_key' => 'x']);
+        $label = (int) $this->connection()->lastInsertId();
+        $task = $this->insertTask('alice@example.test', 'avec lien');
+        $this->connection()->insert('task_label', ['task_id' => $task, 'label_id' => $label]);
+
+        $this->connection()->executeStatement('DELETE FROM task WHERE id = ?', [$task]);
+
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM task_label'));
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM label WHERE id = ?', [$label]));
+    }
+
     public function testSameEmailCanRegisterAgainWithAnEmptyTaskList(): void
     {
         $token = $this->createUserAndToken();

@@ -20,6 +20,20 @@ export function TaskRow({ task, onDelete }: { task: Task; onDelete: (task: Task)
           <dt>Échéance</dt>
           <dd>{task.dueDate === null ? 'Aucune' : formatDueDate(task.dueDate)}</dd>
         </div>
+        {task.labels.length > 0 && (
+          <div>
+            <dt>Étiquettes</dt>
+            <dd>
+              <ul className="label-tags">
+                {task.labels.map((label) => (
+                  <li key={label.id} className="label-tag">
+                    {label.name}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
       </dl>
       <div className="actions">
         <Link to={taskPath(task.id)} className="button button-secondary" aria-label={`Modifier la tâche ${task.title}`}>

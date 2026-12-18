@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Dto\TaskView;
 use App\Entity\User;
 use App\Http\ProblemResponse;
+use App\Repository\LabelRepository;
 use App\Repository\TaskRepository;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +19,7 @@ final readonly class AccountExportController
 {
     public function __construct(
         private TaskRepository $tasks,
+        private LabelRepository $labels,
         private RateLimiterFactoryInterface $accountExportLimiter,
     ) {
     }
@@ -41,6 +43,10 @@ final readonly class AccountExportController
         $response = new JsonResponse([
             'exportedAt' => (new \DateTimeImmutable())->format(\DATE_ATOM),
             'account' => ['email' => $user->getEmail()],
+            'labels' => array_map(
+                static fn (array $row): array => ['id' => $row['id'], 'name' => $row['name']],
+                $this->labels->findRowsByOwner($user),
+            ),
             'tasks' => array_map(TaskView::fromTask(...), $this->tasks->findAllByOwner($user)),
         ]);
         $response->setEncodingOptions(\JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PRETTY_PRINT);

@@ -59,7 +59,7 @@ final class AccountExportTest extends ApiTestCase
 
         $data = $this->export($alice, '/api/account/export?email='.self::BOB.'&id=999');
 
-        self::assertSame(['exportedAt', 'account', 'tasks'], array_keys($data));
+        self::assertSame(['exportedAt', 'account', 'labels', 'tasks'], array_keys($data));
         self::assertSame(['email' => self::ALICE], $data['account']);
         self::assertCount(25, $data['tasks']);
         self::assertSame('Tâche 25 <b>gras</b>', $data['tasks'][0]['title']);
@@ -68,7 +68,7 @@ final class AccountExportTest extends ApiTestCase
         $sorted = $ids;
         rsort($sorted);
         self::assertSame($sorted, $ids);
-        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate'], array_keys($data['tasks'][0]));
+        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate', 'labels'], array_keys($data['tasks'][0]));
         self::assertNotFalse(\DateTimeImmutable::createFromFormat(\DATE_ATOM, $data['exportedAt']));
 
         $raw = (string) $this->client->getResponse()->getContent();
@@ -84,6 +84,43 @@ final class AccountExportTest extends ApiTestCase
         self::assertSame(['TACHE-DE-BOB'], array_column($bobData['tasks'], 'title'));
     }
 
+    /** CA179 : toutes les étiquettes du compte, même inutilisées, puis `labels` dans chaque tâche. */
+    public function testExportListsEveryLabelOfTheAccountAndLabelsOfEachTask(): void
+    {
+        $alice = $this->createUserAndToken(self::ALICE, self::PASSWORD);
+        $this->createUserAndToken(self::BOB, self::PASSWORD);
+        $aliceId = (int) $this->connection()->fetchOne('SELECT id FROM app_user WHERE email = ?', [self::ALICE]);
+        $bobId = (int) $this->connection()->fetchOne('SELECT id FROM app_user WHERE email = ?', [self::BOB]);
+        $ids = [];
+        foreach ([[$aliceId, 'Travail'], [$aliceId, 'Inutilisée'], [$aliceId, 'Café'], [$bobId, 'ETIQUETTE-DE-BOB']] as [$owner, $name]) {
+            $this->connection()->insert('label', ['owner_id' => $owner, 'name' => $name, 'name_key' => mb_strtolower($name)]);
+            $ids[$name] = (int) $this->connection()->lastInsertId();
+        }
+        $this->insertTask(self::ALICE, 'Avec étiquettes');
+        $withLabels = (int) $this->connection()->lastInsertId();
+        $this->insertTask(self::ALICE, 'Sans étiquette');
+        foreach (['Travail', 'Café'] as $name) {
+            $this->connection()->insert('task_label', ['task_id' => $withLabels, 'label_id' => $ids[$name]]);
+        }
+
+        $data = $this->export($alice);
+
+        // Trié par clé : « café » avant « inutilisée » avant « travail ». Seuls id et name sortent.
+        self::assertSame([
+            ['id' => $ids['Café'], 'name' => 'Café'],
+            ['id' => $ids['Inutilisée'], 'name' => 'Inutilisée'],
+            ['id' => $ids['Travail'], 'name' => 'Travail'],
+        ], $data['labels']);
+        self::assertSame([], $data['tasks'][0]['labels']);
+        self::assertSame('Sans étiquette', $data['tasks'][0]['title']);
+        self::assertSame([['id' => $ids['Café'], 'name' => 'Café'], ['id' => $ids['Travail'], 'name' => 'Travail']], $data['tasks'][1]['labels']);
+        $raw = (string) $this->client->getResponse()->getContent();
+        self::assertStringNotContainsString('ETIQUETTE-DE-BOB', $raw);
+        self::assertStringNotContainsString('name_key', $raw);
+        self::assertStringNotContainsString('owner', $raw);
+        self::assertStringContainsString('"labels": [', $raw);
+    }
+
     public function testAccountWithoutTaskGetsAnEmptyList(): void
     {
         $token = $this->createUserAndToken(self::ALICE, self::PASSWORD);
@@ -92,6 +129,8 @@ final class AccountExportTest extends ApiTestCase
 
         self::assertStringContainsString('"tasks": []', (string) $this->client->getResponse()->getContent());
         self::assertSame([], $this->responseData()['tasks']);
+        self::assertSame([], $this->responseData()['labels']);
+        self::assertStringContainsString('"labels": []', (string) $this->client->getResponse()->getContent());
     }
 
     public function testHeaders(): void

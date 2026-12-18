@@ -58,7 +58,7 @@ final class TaskReadTest extends ApiTestCase
         self::assertSame([1, 20, 2], [$data['page'], $data['perPage'], $data['total']]);
         self::assertSame(['seconde', 'première'], $this->titles());
         self::assertSame(
-            ['id', 'title', 'description', 'status', 'priority', 'dueDate'],
+            ['id', 'title', 'description', 'status', 'priority', 'dueDate', 'labels'],
             array_keys($data['items'][1]),
         );
         self::assertSame($first, $data['items'][1]['id']);
@@ -224,7 +224,7 @@ final class TaskReadTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame(
-            ['id' => $id, 'title' => 'Ma tâche', 'description' => 'Détail', 'status' => 'en_cours', 'priority' => 'haute', 'dueDate' => '2031-12-31'],
+            ['id' => $id, 'title' => 'Ma tâche', 'description' => 'Détail', 'status' => 'en_cours', 'priority' => 'haute', 'dueDate' => '2031-12-31', 'labels' => []],
             $this->responseData(),
         );
     }

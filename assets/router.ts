@@ -1,6 +1,6 @@
 // Routage par history, utilisable avec useSyncExternalStore (subscribe + getRoute).
 
-import { toStatus, type TaskStatus } from './types';
+import { LABEL_MAX_IN_FILTER, toStatus, type TaskStatus } from './types';
 
 export const PATHS = {
   home: '/',
@@ -8,6 +8,7 @@ export const PATHS = {
   register: '/inscription',
   account: '/compte',
   privacy: '/donnees-personnelles',
+  labels: '/etiquettes',
   tasks: '/taches',
   newTask: '/taches/nouvelle',
 } as const;
@@ -18,7 +19,8 @@ export type Route =
   | { name: 'register' }
   | { name: 'account' }
   | { name: 'privacy' }
-  | { name: 'tasks'; status: TaskStatus | null; page: number }
+  | { name: 'labels' }
+  | { name: 'tasks'; status: TaskStatus | null; labels: number[]; page: number }
   | { name: 'new-task' }
   | { name: 'task'; id: number }
   /** /taches/0 ou numéro hors limites : la page existe, la tâche non. */
@@ -29,10 +31,14 @@ export function taskPath(id: number): string {
   return `${PATHS.tasks}/${id}`;
 }
 
-export function tasksPath(status: TaskStatus | null, page: number): string {
+/** Adresse de la liste. `label` est répété (label=1&label=2) pour rester identique au paramètre de l'API. */
+export function tasksPath(status: TaskStatus | null, labels: readonly number[], page: number): string {
   const params = new URLSearchParams();
   if (status !== null) {
     params.set('status', status);
+  }
+  for (const id of labels) {
+    params.append('label', String(id));
   }
   if (page > 1) {
     params.set('page', String(page));
@@ -50,6 +56,21 @@ function parsePage(value: string | null): number {
   return Number.isSafeInteger(page) ? page : 1;
 }
 
+// Identifiants valides, sans doublon (ordre gardé), 5 au plus ; le reste est ignoré.
+function parseLabelIds(values: string[]): number[] {
+  const ids: number[] = [];
+  for (const value of values) {
+    if (!/^[1-9]\d{0,9}$/.test(value)) {
+      continue;
+    }
+    const id = Number(value);
+    if (!ids.includes(id) && ids.length < LABEL_MAX_IN_FILTER) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 function parseRoute(pathname: string, search: string): Route {
   switch (pathname) {
     case PATHS.home:
@@ -62,6 +83,8 @@ function parseRoute(pathname: string, search: string): Route {
       return { name: 'account' };
     case PATHS.privacy:
       return { name: 'privacy' };
+    case PATHS.labels:
+      return { name: 'labels' };
     case PATHS.newTask:
       return { name: 'new-task' };
     case PATHS.tasks: {
@@ -69,6 +92,7 @@ function parseRoute(pathname: string, search: string): Route {
       return {
         name: 'tasks',
         status: toStatus(params.get('status')),
+        labels: parseLabelIds(params.getAll('label')),
         page: parsePage(params.get('page')),
       };
     }

@@ -94,7 +94,7 @@ final class TaskJourneyTest extends ApiTestCase
         $this->jsonRequest('GET', '/api/tasks/'.$second, null, $alice);
         self::assertResponseStatusCodeSame(200);
         self::assertSame(
-            ['id' => $second, 'title' => 'Tâche 21', 'description' => null, 'status' => 'en_cours', 'priority' => 'haute', 'dueDate' => null],
+            ['id' => $second, 'title' => 'Tâche 21', 'description' => null, 'status' => 'en_cours', 'priority' => 'haute', 'dueDate' => null, 'labels' => []],
             $this->responseData(),
         );
 
@@ -134,5 +134,42 @@ final class TaskJourneyTest extends ApiTestCase
         self::assertStringNotContainsString('Tâche', (string) $this->client->getResponse()->getContent());
         $this->jsonRequest('GET', '/api/tasks/'.$second, null, $alice);
         self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testTwoUsersAttachAndFilterLabelsOverHttpWithoutSeeingEachOther(): void
+    {
+        $alice = $this->signUpAndLogIn('alice@example.test');
+        $bob = $this->signUpAndLogIn('bob@example.test');
+
+        $this->jsonRequest('POST', '/api/labels', ['name' => 'Travail'], $alice);
+        self::assertResponseStatusCodeSame(201);
+        $work = (int) $this->responseData()['id'];
+        $this->jsonRequest('POST', '/api/labels', ['name' => 'Maison'], $alice);
+        $home = (int) $this->responseData()['id'];
+
+        $both = $this->create($alice, ['title' => 'Les deux', 'labelIds' => [$work, $home]]);
+        $this->create($alice, ['title' => 'Travail seul', 'labelIds' => [$work]]);
+        $this->create($alice, ['title' => 'Sans étiquette']);
+
+        $this->jsonRequest('GET', "/api/tasks?label=$work&label=$home", null, $alice);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([$both], array_column($this->responseData()['items'], 'id'));
+        self::assertSame(['Maison', 'Travail'], array_column($this->responseData()['items'][0]['labels'], 'name'));
+
+        // Bob ne peut ni utiliser ni filtrer par les étiquettes d'Alice : même 422 qu'une étiquette inexistante.
+        $this->jsonRequest('POST', '/api/tasks', ['title' => 'Intrus', 'labelIds' => [$work]], $bob);
+        self::assertResponseStatusCodeSame(422);
+        $this->jsonRequest('GET', "/api/tasks?label=$work", null, $bob);
+        self::assertResponseStatusCodeSame(422);
+        $this->jsonRequest('GET', '/api/tasks', null, $bob);
+        self::assertSame([], $this->responseData()['items']);
+
+        // Détacher en vidant, puis supprimer une étiquette : la tâche reste.
+        $this->jsonRequest('PATCH', '/api/tasks/'.$both, ['labelIds' => []], $alice);
+        self::assertSame([], $this->responseData()['labels']);
+        $this->jsonRequest('DELETE', '/api/labels/'.$work, null, $alice);
+        self::assertResponseStatusCodeSame(204);
+        $this->jsonRequest('GET', '/api/tasks', null, $alice);
+        self::assertSame(3, $this->responseData()['total']);
     }
 }
