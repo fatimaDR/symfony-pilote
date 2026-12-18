@@ -7,6 +7,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    # Origine autorisée par CORS ; vide = fermé (le processeur cors_origin refuse tout sauf une origine exacte).
+    env(CORS_ALLOW_ORIGIN): ''
 
 services:
     # default configuration for services in *this* file

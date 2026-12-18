@@ -1,10 +1,12 @@
+# CORS de l'API (ADR 007) : une seule origine exacte, fermé par défaut (voir App\Cors\AllowedOriginEnvVarProcessor).
 nelmio_cors:
-    defaults:
-        origin_regex: true
-        allow_origin: ['%env(CORS_ALLOW_ORIGIN)%']
-        allow_methods: ['GET', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']
-        allow_headers: ['Content-Type', 'Authorization']
-        expose_headers: ['Link']
-        max_age: 3600
+    defaults: ~
     paths:
-        '^/': null
+        '^/api/':
+            origin_regex: false
+            allow_origin: ['%env(cors_origin:CORS_ALLOW_ORIGIN)%']
+            allow_methods: ['GET', 'POST', 'PATCH', 'DELETE']
+            allow_headers: ['authorization', 'content-type']
+            expose_headers: ['Retry-After']
+            allow_credentials: false
+            max_age: 600

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use App\EventListener\ApiExceptionListener;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LogLevel;
 use Symfony\Component\HttpKernel\Log\Logger;
@@ -61,6 +62,23 @@ final class ApiErrorTest extends ApiTestCase
 
         $this->assertCleanProblem(405);
         self::assertResponseHasHeader('Allow');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function formerPageAddresses(): iterable
+    {
+        foreach (['/', '/connexion', '/inscription', '/taches', '/taches/nouvelle', '/taches/12', '/compte', '/etiquettes', '/donnees-personnelles'] as $path) {
+            yield $path => [$path];
+        }
+    }
+
+    #[DataProvider('formerPageAddresses')]
+    public function testFormerPageAddressesAnswer404WithoutAnyPage(string $path): void
+    {
+        $this->client->request('GET', $path);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertStringNotContainsString('<div id="root">', (string) $this->client->getResponse()->getContent());
     }
 
     public function testRoutesOutsideApiAreNotHandledByTheListener(): void
