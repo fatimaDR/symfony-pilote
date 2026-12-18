@@ -47,5 +47,6 @@
 - Les jetons expirés sont supprimés à chaque connexion.
 - Les mots de passe sont hachés ; le mot de passe n'est jamais renvoyé.
 - Les compteurs d'inscription ne contiennent plus l'adresse IP lisible, seulement son empreinte HMAC (ADR 005).
+- Les compteurs de connexion sont hachés avec `APP_SECRET` au lieu de `container.build_hash`, valeur non secrète présente dans le cache. `APP_SECRET` doit faire au moins 32 octets.
 - La ligne de journal de `ApiExceptionListener` pour une erreur 500 ne contient ni le message ni l'exception. Elle est la seule écrite pour `/api`. Limite connue : hors API, le gestionnaire d'exceptions de Symfony écrit encore le message de l'erreur, par exemple l'adresse demandée (voir README, section « Données personnelles »).
 - Journal binaire MySQL désactivé : les suppressions de comptes ne sont plus écrites dans un journal binaire (ADR 005). Sur un volume existant, les anciens fichiers doivent être vidés (voir README).

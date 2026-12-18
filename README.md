@@ -379,13 +379,15 @@ Il faut la lancer **toutes les heures**. Sinon, les durées de 24 heures indiqu�
 0 * * * * cd /chemin/vers/symfony-pilote && php bin/console app:purge-expired --no-interaction >/dev/null 2>&1
 ```
 
-Adaptez le chemin et le binaire `php` à l'hébergeur. Avec cette ligne, une erreur n'est visible nulle part : vérifiez de temps en temps que les jetons expirés disparaissent.
+Adaptez le chemin et le binaire `php` à l'hébergeur, et lancez la commande sous le même utilisateur système que le serveur web : sinon elle ne peut pas élaguer les fichiers des compteurs et renvoie un code d'échec. Avec cette ligne, une erreur n'est visible nulle part : vérifiez de temps en temps que les jetons expirés disparaissent.
 
 ### APP_SECRET
 
 - Les compteurs de l'inscription sont indexés par une empreinte HMAC de l'adresse IP, calculée avec `APP_SECRET` (`src/Http/ClientIpKey.php`). `APP_SECRET` doit donc faire **au moins 32 octets**.
-- Avec un secret plus court, la clé ne peut pas être calculée. D'après le code, l'erreur n'apparaît pas au démarrage : elle survient à la première requête `POST /api/register`, qui répond `500`. Ce comportement n'a pas été vérifié par un essai.
-- Changer `APP_SECRET` remet à zéro les compteurs d'inscription, car leurs clés en dépendent. Les compteurs de suppression de compte et d'export, indexés par identifiant de compte, ne sont pas concernés.
+- Les compteurs de connexion (adresse IP et e-mail) sont hachés avec le même secret : le limiteur de Symfony est déclaré dans `config/services.yaml` (`app.login_rate_limiter`), car par défaut il utilise `container.build_hash`, une valeur non secrète présente dans le cache.
+- Avec un secret plus court, la clé ne peut pas être calculée. D'après le code, l'erreur n'apparaît pas au démarrage : elle survient à la première requête `POST /api/register`, qui répond `500`. Vérifié : avec `APP_SECRET=ci`, les tests d'inscription échouent en `500`.
+- Changer `APP_SECRET` remet à zéro les compteurs d'inscription et de connexion, car leurs clés en dépendent. Le premier déploiement de cette version les remet aussi à zéro une fois. Les compteurs de suppression de compte et d'export, indexés par identifiant de compte, ne sont pas concernés.
+- La valeur de `APP_SECRET` écrite dans `.github/workflows/ci.yml` est publique : elle sert aux tests de la CI et ne doit jamais être utilisée ailleurs.
 
 ### Journaux
 
