@@ -19,13 +19,3 @@
 /frontend/dist-test/
 /frontend/test-results/
 /frontend/playwright-report/
-
-# Anciens emplacements, d'avant la séparation (ADR 007) : gardés tant que des copies
-# locales restent à la racine.
-/var/
-/vendor/
-/.phpunit.cache/
-/node_modules/
-/public/build/
-/test-results/
-/playwright-report/

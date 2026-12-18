@@ -26,6 +26,8 @@ final class AllowedOriginEnvVarProcessorTest extends TestCase
         yield 'https sans port' => ['https://app.example.com'];
         yield 'localhost' => ['http://localhost:5173'];
         yield 'ipv6' => ['http://[::1]:5173'];
+        yield 'port 443 en http' => ['http://example.com:443'];
+        yield 'port 80 en https' => ['https://example.com:80'];
     }
 
     #[DataProvider('validOrigins')]
@@ -55,12 +57,17 @@ final class AllowedOriginEnvVarProcessorTest extends TestCase
         yield 'sans hôte' => ['http://'];
         yield 'espace final' => ['http://127.0.0.1:5173 '];
         yield 'saut de ligne' => ["http://127.0.0.1:5173\n"];
+        yield 'schéma en majuscules' => ['HTTP://127.0.0.1:5173'];
+        yield 'hôte en majuscules' => ['http://LOCALHOST:5173'];
+        yield 'port 80 explicite' => ['http://example.com:80'];
+        yield 'port 443 explicite' => ['https://example.com:443'];
+        yield 'port 0' => ['http://127.0.0.1:0'];
     }
 
     #[DataProvider('refusedValues')]
     public function testEverythingElseGivesAValueNoOriginCanEqual(mixed $raw): void
     {
-        self::assertSame('', $this->process($raw));
+        self::assertSame(AllowedOriginEnvVarProcessor::CLOSED, $this->process($raw));
     }
 
     public function testMissingVariableIsClosed(): void
@@ -71,7 +78,7 @@ final class AllowedOriginEnvVarProcessorTest extends TestCase
             throw new EnvNotFoundException('absente');
         });
 
-        self::assertSame('', $value);
+        self::assertSame(AllowedOriginEnvVarProcessor::CLOSED, $value);
     }
 
     public function testProvidedTypes(): void

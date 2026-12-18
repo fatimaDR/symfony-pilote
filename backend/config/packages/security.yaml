@@ -9,8 +9,8 @@ security:
 
     firewalls:
         dev:
-            # Ensure dev tools and static assets are always allowed
-            pattern: ^/(_profiler(/|$)|(_wdt|assets|build)/)
+            # Outils de développement (profiler, barre de debug) hors sécurité
+            pattern: ^/(_profiler(/|$)|_wdt/)
             security: false
 
         # Connexion seule : la limitation ne touche pas les appels par jeton.

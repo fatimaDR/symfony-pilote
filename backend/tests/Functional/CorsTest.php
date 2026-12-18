@@ -203,8 +203,8 @@ final class CorsTest extends ApiTestCase
         self::assertLessThan(300, $status);
         self::assertSame('', (string) $this->client->getResponse()->getContent());
         self::assertSame(self::ORIGIN, $this->header('Access-Control-Allow-Origin'));
-        self::assertSame($method, $this->header('Access-Control-Allow-Methods') === null ? null : $method);
         $methods = array_map('trim', explode(',', (string) $this->header('Access-Control-Allow-Methods')));
+        self::assertContains($method, $methods);
         self::assertSame(['GET', 'POST', 'PATCH', 'DELETE'], $methods);
         self::assertEqualsCanonicalizing(['authorization', 'content-type'], array_map('trim', explode(',', (string) $this->header('Access-Control-Allow-Headers'))));
         self::assertSame('600', $this->header('Access-Control-Max-Age'));
@@ -212,43 +212,76 @@ final class CorsTest extends ApiTestCase
         self::assertStringContainsString('Origin', (string) $this->header('Vary'));
     }
 
-    public function testPreflightConsumesNoLimiterAndWritesNothing(): void
+    public function testPreflightConsumesNoLimiterReachesNoControllerAndWritesNothing(): void
     {
+        // Compte et jeton AVANT les préflights : les limites se comptent par compte ou par identifiant.
+        $this->client->disableReboot();
+        $token = $this->createUserAndToken('bob@example.test');
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $loginBody = json_encode(['email' => 'bob@example.test', 'password' => 'faux-mot-de-passe'], \JSON_THROW_ON_ERROR);
         $before = $this->rowCounts();
 
-        foreach (['/api/register', '/api/login', '/api/account/delete'] as $uri) {
-            for ($i = 0; $i < 6; ++$i) {
-                $this->preflight($uri);
+        $controllerCalls = 0;
+        static::getContainer()->get('event_dispatcher')->addListener(
+            KernelEvents::CONTROLLER,
+            static function () use (&$controllerCalls): void {
+                ++$controllerCalls;
+            },
+        );
+
+        $targets = [
+            ['/api/register', 'POST', null],
+            ['/api/login', 'POST', $loginBody],
+            ['/api/account/delete', 'POST', json_encode(['password' => 'faux'], \JSON_THROW_ON_ERROR)],
+            ['/api/account/export', 'GET', null],
+        ];
+        foreach ($targets as [$uri, $method, $body]) {
+            for ($i = 0; $i < 12; ++$i) {
+                $this->client->request('OPTIONS', $uri, [], [], [
+                    'HTTP_ORIGIN' => self::ORIGIN,
+                    'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => $method,
+                    'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => 'authorization, content-type',
+                    'CONTENT_TYPE' => 'application/json',
+                ] + $auth, $body);
                 self::assertResponseIsSuccessful();
+                self::assertSame(self::ORIGIN, $this->header('Access-Control-Allow-Origin'));
             }
         }
-        for ($i = 0; $i < 6; ++$i) {
-            $this->preflight('/api/account/export', 'GET');
-            self::assertResponseIsSuccessful();
-        }
 
+        self::assertSame(0, $controllerCalls, 'Un préflight autorisé ne doit atteindre aucun contrôleur.');
         self::assertSame($before, $this->rowCounts());
 
-        // Cinq tentatives par heure pour l'inscription : si un préflight comptait, la deuxième serait déjà bloquée.
-        $this->call('POST', '/api/register', ['email' => 'bob@example.test', 'password' => self::PASSWORD]);
-        self::assertResponseStatusCodeSame(201);
-        for ($i = 0; $i < 4; ++$i) {
+        // Export : cinq demandes par heure et par compte, intactes après les préflights.
+        for ($i = 0; $i < 5; ++$i) {
+            $this->call('GET', '/api/account/export', null, $token);
+            self::assertResponseStatusCodeSame(200);
+        }
+        $this->call('GET', '/api/account/export', null, $token);
+        self::assertResponseStatusCodeSame(429);
+
+        // Suppression : cinq essais par minute et par compte, au mauvais mot de passe.
+        for ($i = 0; $i < 5; ++$i) {
+            $this->call('POST', '/api/account/delete', ['password' => 'faux'], $token);
+            self::assertResponseStatusCodeSame(403);
+        }
+        $this->call('POST', '/api/account/delete', ['password' => 'faux'], $token);
+        self::assertResponseStatusCodeSame(429);
+
+        // Connexion : cinq essais par identifiant et par réseau passent sans 429, le sixième est bloqué.
+        for ($i = 0; $i < 5; ++$i) {
+            $this->call('POST', '/api/login', ['email' => 'bob@example.test', 'password' => 'faux-mot-de-passe']);
+            self::assertResponseStatusCodeSame(401);
+        }
+        $this->call('POST', '/api/login', ['email' => 'bob@example.test', 'password' => 'faux-mot-de-passe']);
+        self::assertResponseStatusCodeSame(429);
+
+        // Inscription : cinq tentatives par heure, aucune consommée par les préflights.
+        for ($i = 0; $i < 5; ++$i) {
             $this->call('POST', '/api/register', ['email' => 'pas-un-email', 'password' => 'court']);
             self::assertResponseStatusCodeSame(422);
         }
         $this->call('POST', '/api/register', ['email' => 'pas-un-email', 'password' => 'court']);
         self::assertResponseStatusCodeSame(429);
-
-        // Connexion : les préflights ne comptent pas dans les cinq essais par minute.
-        $this->call('POST', '/api/login', ['email' => 'bob@example.test', 'password' => self::PASSWORD]);
-        self::assertResponseStatusCodeSame(200);
-
-        // Suppression et export : même chose avec un compte réel.
-        $token = (string) $this->responseData()['token'];
-        $this->call('GET', '/api/account/export', null, $token);
-        self::assertResponseStatusCodeSame(200);
-        $this->call('POST', '/api/account/delete', ['password' => 'faux'], $token);
-        self::assertNotSame(429, $this->client->getResponse()->getStatusCode());
     }
 
     /** @return iterable<string, array{string}> */
@@ -302,6 +335,44 @@ final class CorsTest extends ApiTestCase
         $this->assertNoCorsHeader();
 
         $this->call('GET', '/api/tasks');
+        self::assertResponseStatusCodeSame(401);
+        $this->assertNoCorsHeader();
+    }
+
+    public function testEmptyOriginHeaderIsRefusedWhenConfigurationIsOpen(): void
+    {
+        $token = $this->createUserAndToken();
+
+        $this->preflight('/api/tasks', 'GET', '');
+        $this->assertNoCorsHeader();
+
+        $this->jsonRequest('GET', '/api/tasks', null, $token, ['HTTP_ORIGIN' => '']);
+        self::assertResponseStatusCodeSame(200);
+        $this->assertNoCorsHeader();
+    }
+
+    #[DataProvider('closedConfigurations')]
+    public function testEmptyOriginHeaderIsRefusedWhenConfigurationIsClosed(string $value): void
+    {
+        $this->configureOrigin($value);
+
+        $this->preflight('/api/tasks', 'GET', '');
+        $this->assertNoCorsHeader();
+
+        $this->jsonRequest('GET', '/api/tasks', null, null, ['HTTP_ORIGIN' => '']);
+        self::assertResponseStatusCodeSame(401);
+        $this->assertNoCorsHeader();
+    }
+
+    public function testClosedSentinelSentAsOriginIsRefusedWhenConfigurationIsClosed(): void
+    {
+        $this->configureOrigin('*');
+        $sentinel = \App\Cors\AllowedOriginEnvVarProcessor::CLOSED;
+
+        $this->preflight('/api/tasks', 'GET', $sentinel);
+        $this->assertNoCorsHeader();
+
+        $this->jsonRequest('GET', '/api/tasks', null, null, ['HTTP_ORIGIN' => $sentinel]);
         self::assertResponseStatusCodeSame(401);
         $this->assertNoCorsHeader();
     }
