@@ -11,3 +11,22 @@ framework:
             policy: 'fixed_window'
             limit: 5
             interval: '1 minute'
+
+        # Export des données : 5 demandes par heure et par compte (clé : identifiant du compte).
+        account_export:
+            policy: 'fixed_window'
+            limit: 5
+            interval: '1 hour'
+
+        # Connexion : reproduit ce que login_throttling fabriquait (5 essais par minute
+        # par identifiant+réseau, 25 par minute par réseau), mais avec un secret réel
+        # (voir le service security.login_throttling.login.limiter dans services.yaml).
+        login_local:
+            policy: 'fixed_window'
+            limit: 5
+            interval: '1 minute'
+
+        login_global:
+            policy: 'fixed_window'
+            limit: 25
+            interval: '1 minute'

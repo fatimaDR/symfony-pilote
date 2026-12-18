@@ -37,7 +37,8 @@ jobs:
           --health-retries=30
 
     env:
-      APP_SECRET: ci
+      # Valeur publique, réservée à la CI : ClientIpKey exige au moins 32 octets.
+      APP_SECRET: ci-valeur-publique-non-secrete-pour-les-tests # gitleaks:allow
       # Doctrine ajoute le suffixe _test au nom de la base.
       DATABASE_URL: mysql://ci:ci@127.0.0.1:3307/pilote?serverVersion=8.4.13&charset=utf8mb4
 

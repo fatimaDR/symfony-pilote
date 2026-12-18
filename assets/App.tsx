@@ -1,9 +1,11 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { NotFound } from './components/NotFound';
 import { Account } from './pages/Account';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
+import { PersonalData } from './pages/PersonalData';
 import { Register } from './pages/Register';
 import { MissingTask, TaskForm } from './pages/TaskForm';
 import { TaskList } from './pages/TaskList';
@@ -35,6 +37,8 @@ function screenFor(route: Route, signedIn: boolean): ReactNode {
       return <Register />;
     case 'account':
       return <Account />;
+    case 'privacy':
+      return <PersonalData />;
     case 'tasks':
       return <TaskList status={route.status} page={route.page} />;
     case 'new-task':
@@ -94,6 +98,7 @@ export function App() {
       <main id="main" tabIndex={-1}>
         {needsLogin || alreadyIn ? null : <div key={screenKey}>{screenFor(route, signedIn)}</div>}
       </main>
+      <Footer route={route} />
     </>
   );
 }

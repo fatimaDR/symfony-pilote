@@ -24,9 +24,9 @@ security:
                 password_path: password
                 success_handler: App\Security\LoginSuccessHandler
                 failure_handler: App\Security\AuthenticationFailureResponder
+            # Limiteur déclaré dans services.yaml : clés hachées avec kernel.secret (et non container.build_hash).
             login_throttling:
-                max_attempts: 5
-                interval: '1 minute'
+                limiter: app.login_rate_limiter
 
         # Inscription publique : sans access_token, un ancien jeton invalide ne doit pas donner 401.
         register:

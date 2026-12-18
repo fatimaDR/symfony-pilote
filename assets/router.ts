@@ -7,6 +7,7 @@ export const PATHS = {
   login: '/connexion',
   register: '/inscription',
   account: '/compte',
+  privacy: '/donnees-personnelles',
   tasks: '/taches',
   newTask: '/taches/nouvelle',
 } as const;
@@ -16,6 +17,7 @@ export type Route =
   | { name: 'login' }
   | { name: 'register' }
   | { name: 'account' }
+  | { name: 'privacy' }
   | { name: 'tasks'; status: TaskStatus | null; page: number }
   | { name: 'new-task' }
   | { name: 'task'; id: number }
@@ -58,6 +60,8 @@ function parseRoute(pathname: string, search: string): Route {
       return { name: 'register' };
     case PATHS.account:
       return { name: 'account' };
+    case PATHS.privacy:
+      return { name: 'privacy' };
     case PATHS.newTask:
       return { name: 'new-task' };
     case PATHS.tasks: {

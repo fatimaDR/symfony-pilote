@@ -108,17 +108,21 @@ final class ApiErrorTest extends ApiTestCase
         self::assertSame(500, $event->getResponse()?->getStatusCode());
         self::assertCount(1, $logger->records);
         self::assertSame('error', $logger->records[0][0]);
-        self::assertSame($error, $logger->records[0][2]['exception']);
+        self::assertSame(\RuntimeException::class, $logger->records[0][2]['class']);
+        self::assertSame(0, $logger->records[0][2]['code']);
+        self::assertArrayNotHasKey('exception', $logger->records[0][2]);
+        self::assertArrayNotHasKey('message', $logger->records[0][2]);
         self::assertStringContainsString('{class}', (string) $logger->records[0][1]);
+        self::assertStringNotContainsString('détail interne', (string) $logger->records[0][1].json_encode($logger->records[0][2], \JSON_UNESCAPED_UNICODE));
         self::assertStringNotContainsString('détail interne', (string) $event->getResponse()->getContent());
     }
 
-    public function testLoggedLineWrittenBySymfonyLoggerContainsTheCauseButNotTheBody(): void
+    public function testLoggedLineWrittenBySymfonyLoggerContainsTheClassButNeitherTheMessageNorTheBody(): void
     {
         $stream = fopen('php://memory', 'w+');
         self::assertIsResource($stream);
         $logger = new Logger(LogLevel::DEBUG, $stream);
-        $error = new \RuntimeException('cause-precise-42');
+        $error = new \RuntimeException('cause-precise-42', 1062);
         $request = Request::create('/api/tasks', 'POST', [], [], [], [], '{"title":"CORPS-SECRET-77"}');
         $event = new ExceptionEvent(static::bootKernel(), $request, HttpKernelInterface::MAIN_REQUEST, $error);
 
@@ -127,7 +131,8 @@ final class ApiErrorTest extends ApiTestCase
         rewind($stream);
         $line = (string) stream_get_contents($stream);
         self::assertStringContainsString('RuntimeException', $line);
-        self::assertStringContainsString('cause-precise-42', $line);
+        self::assertStringContainsString('(code 1062)', $line);
+        self::assertStringNotContainsString('cause-precise-42', $line);
         self::assertStringContainsString(basename(__FILE__).':'.$error->getLine(), $line);
         self::assertStringNotContainsString('CORPS-SECRET-77', $line);
         self::assertStringNotContainsString('{class}', $line);
