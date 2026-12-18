@@ -6,7 +6,7 @@ Accepté par la cliente le 2026-12-17, y compris le vidage des anciens journaux 
 
 ## 2. Contexte
 
-Spécification : [005-rgpd.md](../specs/005-rgpd.md). La cliente a validé le **lot 1** (CA86 à CA90, CA92 à CA106, CA108 à CA110, CA112, CA118 à CA120, CA128 à CA130), les recommandations de la section 5 et la **désactivation du journal binaire**. Valeurs retenues : D3 JSON, D5 24 h, D6 30 jours, D7 un mois, D8 5 par heure et par compte, âge minimum 15 ans. Les ADR 001 à 004 restent en vigueur. **Aucun paquet, aucune migration, aucune variable d'environnement.** Pas de Monolog, pas de `symfony/scheduler`.
+Spécification : [005-rgpd.md](../specs/005-rgpd.md). La cliente a validé le **lot 1** (CA86 à CA90, CA92 à CA106, CA108, CA109, CA112, CA118 à CA120, CA128 à CA130 ; CA110, suppression des journaux après 30 jours, reporté au lot 2 par la cliente le 2026-12-18), les recommandations de la section 5 et la **désactivation du journal binaire**. Valeurs retenues : D3 JSON, D5 24 h, D6 30 jours, D7 un mois, D8 5 par heure et par compte, âge minimum 15 ans. Les ADR 001 à 004 restent en vigueur. **Aucun paquet, aucune migration, aucune variable d'environnement.** Pas de Monolog, pas de `symfony/scheduler`.
 
 ## 3. Décision
 

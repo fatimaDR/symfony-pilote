@@ -2,7 +2,7 @@
 
 Statut : validée par la cliente le 2026-12-17, avec les recommandations de la section 5. Le journal binaire de MySQL est désactivé (question 4).
 
-**Découpage choisi par la cliente.** Lot 1, réalisé maintenant : CA86 à CA90, CA92 à CA106, CA108 à CA110, CA112, CA118 à CA120, CA128 à CA130. Lot 2, après le choix de l'hébergeur : CA91, CA107, CA111, CA113 à CA117 (comptes inactifs et prévenance par e-mail), CA121 à CA127 (production). Tant que le lot 2 n'est pas fait, l'application n'est pas ouverte au public (CA127) et la page ne promet rien que le lot 1 ne tienne.
+**Découpage choisi par la cliente.** Lot 1, réalisé maintenant : CA86 à CA90, CA92 à CA106, CA108, CA109, CA112, CA118 à CA120, CA128 à CA130. Lot 2, après le choix de l'hébergeur : CA91, CA107, CA110 (reporté par la cliente le 2026-12-18), CA111, CA113 à CA117 (comptes inactifs et prévenance par e-mail), CA121 à CA127 (production). Tant que le lot 2 n'est pas fait, l'application n'est pas ouverte au public (CA127) et la page ne promet rien que le lot 1 ne tienne.
 
 > **Ce document n'est pas un avis juridique.** Il traduit une demande en critères vérifiables. Il doit être relu par une personne compétente (juriste ou délégué à la protection des données) avant l'ouverture au public. Les durées, bases légales et textes proposés ici sont des hypothèses de travail, pas des conseils.
 
