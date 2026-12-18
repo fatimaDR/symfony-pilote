@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { deleteAccount } from '../api';
+import { deleteAccount, exportAccount } from '../api';
 import { Alert } from '../components/Alert';
 import { Field } from '../components/Field';
 import { failureMessage, NO_ERRORS, type FormErrors } from '../components/formErrors';
+import { Link } from '../components/Link';
 import { Page } from '../components/Page';
 import { useFocusFirstError, useSubmit } from '../components/useSubmit';
 import { navigate, PATHS } from '../router';
@@ -20,6 +21,8 @@ export function Account() {
   const [attempt, setAttempt] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const { busy, submit } = useSubmit();
+  const exporting = useSubmit();
+  const [exportNotice, setExportNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   useFocusFirstError(form, attempt);
 
   function refuse(next: FormErrors, clearPassword: boolean) {
@@ -66,13 +69,47 @@ export function Account() {
     });
   }
 
+  function handleExport() {
+    setExportNotice(null);
+    void exporting.submit(async (signal) => {
+      const result = await exportAccount(signal);
+      switch (result.kind) {
+        case 'ok':
+          setExportNotice({ tone: 'info', text: 'Le fichier mes-donnees.json a été téléchargé.' });
+          break;
+        case 'aborted':
+        case 'session-expired':
+          break;
+        default:
+          setExportNotice({ tone: 'error', text: failureMessage(result) });
+      }
+    });
+  }
+
   return (
     <Page title="Mon compte">
+      <section aria-labelledby="export-title">
+        <h2 id="export-title">Télécharger mes données</h2>
+        <p>
+          Le fichier mes-donnees.json contient votre e-mail et toutes vos tâches (titre, description, statut, priorité,
+          échéance). Le nombre de téléchargements est limité à 5 par heure.
+        </p>
+        <button type="button" className="button" disabled={exporting.busy} onClick={handleExport}>
+          {exporting.busy ? 'Téléchargement…' : 'Télécharger mes données'}
+        </button>
+        {exportNotice !== null && <Alert tone={exportNotice.tone}>{exportNotice.text}</Alert>}
+      </section>
       <section aria-labelledby="delete-title">
         <h2 id="delete-title">Supprimer mon compte</h2>
         <p>
           La suppression est immédiate et définitive. Elle efface votre compte, toutes vos tâches et vos connexions sur
           tous vos appareils. Rien ne pourra être récupéré.
+        </p>
+        <p>
+          Il ne reste que des compteurs de limitation, sans e-mail ni adresse IP lisibles : ils seront supprimés au
+          plus tard 24 heures après la fin de leur fenêtre, une fois la purge planifiée. Aucune sauvegarde ni journal
+          binaire n'est tenu. Détails sur la page{' '}
+          <Link to={PATHS.privacy}>Données personnelles</Link>.
         </p>
         <form ref={form} noValidate onSubmit={handleSubmit}>
           {errors.general !== null && <Alert tone="error">{errors.general}</Alert>}

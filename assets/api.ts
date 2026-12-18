@@ -275,6 +275,38 @@ export function deleteTask(id: number, signal?: AbortSignal): Promise<ApiResult<
   return authed({ method: 'DELETE', path: `/api/tasks/${id}`, signal }, readNothing);
 }
 
+const EXPORT_FILE_NAME = 'mes-donnees.json';
+
+// Lien temporaire vers un blob: (pas de jeton dans l'URL) ; l'URL est révoquée ensuite.
+function offerDownload(blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = EXPORT_FILE_NAME;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Laisse le navigateur démarrer l'enregistrement avant de libérer le blob.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Télécharge l'export du compte. Le corps est lu en entier avant tout : si la
+ * lecture échoue, aucun fichier n'est proposé.
+ */
+export async function exportAccount(signal?: AbortSignal): Promise<ApiResult<void>> {
+  const result = await authed(
+    { method: 'GET', path: '/api/account/export', signal },
+    (response) => response.blob(),
+  );
+  if (result.kind !== 'ok') {
+    return result;
+  }
+  offerDownload(result.data);
+  return { kind: 'ok', data: undefined };
+}
+
 /** En cas de succès, la session est effacée avec le message « compte supprimé ». */
 export async function deleteAccount(
   password: string,
