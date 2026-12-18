@@ -302,3 +302,27 @@ dialog h2 {
   align-items: center;
   min-height: 44px;
 }
+
+.site-footer {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0.5rem 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.to-complete {
+  padding: 0 0.25rem;
+  background: #fff4cc;
+  color: var(--text);
+}
