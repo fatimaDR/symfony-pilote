@@ -202,13 +202,14 @@ async function request<T>(
 
   let response: Response;
   try {
-    response = await fetch(options.path, {
+    response = await fetch(__API_ORIGIN__ + options.path, {
       method: options.method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       cache: 'no-store',
       signal: options.signal,
       keepalive: options.keepalive,
+      credentials: 'omit',
     });
   } catch {
     return options.signal?.aborted === true ? { kind: 'aborted' } : { kind: 'unreachable' };

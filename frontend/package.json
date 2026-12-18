@@ -6,8 +6,9 @@
     "node": ">=26"
   },
   "scripts": {
-    "dev": "vite build --watch",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
     "test:web": "tsc -p tests/web/tsconfig.json && playwright test"
   },
   "dependencies": {
