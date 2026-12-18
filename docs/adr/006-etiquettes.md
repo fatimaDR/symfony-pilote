@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé le 2026-12-18.
+Accepté le 2026-12-18 par la cliente, avec les recommandations des cinq questions : « maximum atteint » prioritaire sur le doublon, limite des signes combinants et des emoji acceptée, 404 sans jeton pour une adresse non numérique, `down()` testé sur la base de test seulement, pas d'Infection.
 
 ## 2. Contexte
 
