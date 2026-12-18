@@ -37,4 +37,14 @@ class UserRepository extends ServiceEntityRepository
             ->getQuery()
             ->execute();
     }
+
+    /**
+     * Verrou de ligne : doit être la première instruction de la transaction (ADR 006).
+     * Renvoie false si le compte n'existe pas.
+     */
+    public function lockForUpdate(int $id): bool
+    {
+        return false !== $this->getEntityManager()->getConnection()
+            ->fetchOne('SELECT id FROM app_user WHERE id = ? FOR UPDATE', [$id]);
+    }
 }
