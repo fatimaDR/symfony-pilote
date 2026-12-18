@@ -2,7 +2,7 @@
 
 ## 1. Statut
 
-Proposé le 2026-12-18. Une fois accepté, il remplace dans l'ADR [004](004-interface-web.md) les passages « Qui sert quoi », « Build non versionné », les en-têtes de la page (section « Session ») et la ligne PHPUnit « Routes de la page » du tableau des tests (tâche 11).
+Accepté le 2026-12-18 par la cliente (garde-fou mis à jour le même jour, tâche 0). Une fois accepté, il remplace dans l'ADR [004](004-interface-web.md) les passages « Qui sert quoi », « Build non versionné », les en-têtes de la page (section « Session ») et la ligne PHPUnit « Routes de la page » du tableau des tests (tâche 11).
 
 ## 2. Contexte
 
