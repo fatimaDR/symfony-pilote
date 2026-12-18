@@ -326,3 +326,10 @@ dialog h2 {
   background: #fff4cc;
   color: var(--text);
 }
+
+/* Lien dans une phrase : zone à toucher d'au moins 24 px (CA85). */
+.privacy-note a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+}

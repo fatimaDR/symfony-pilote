@@ -3,6 +3,7 @@
 
 import type { APIRequestContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { expect, withDiagnostics as test } from './support';
 
@@ -208,6 +209,36 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
 
     // CA73 à CA75 : suppression du compte, d'abord un mauvais mot de passe (403 réel)
     await page.getByRole('link', { name: 'Mon compte' }).click();
+
+    // CA95, CA118 : export réel, le fichier contient le compte et sa tâche, ni mot de passe ni jeton
+    const storedNow = await page.evaluate(() => sessionStorage.getItem('pilote.session'));
+    const currentSession: unknown = storedNow === null ? null : JSON.parse(storedNow);
+    const currentToken = typeof currentSession === 'object' && currentSession !== null && 'token' in currentSession ? String(currentSession.token) : '';
+    expect(currentToken).toMatch(/^[0-9a-f]{64}$/);
+    const exportCall = page.waitForRequest((request) => request.url().endsWith('/api/account/export'));
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Télécharger mes données' }).click()]);
+    expect(download.suggestedFilename()).toBe('mes-donnees.json');
+    expect(download.url()).not.toContain(currentToken);
+    const sent = await exportCall;
+    expect(sent.url()).not.toContain(currentToken);
+    expect(new URL(sent.url()).search).toBe('');
+    expect(sent.headers().authorization).toBe(`Bearer ${currentToken}`);
+    const exported = readFileSync(await download.path(), 'utf8');
+    const document: unknown = JSON.parse(exported);
+    expect(document).toMatchObject({ account: { email: owner } });
+    const exportedTasks = (document as { tasks: { title: string; status: string }[] }).tasks;
+    expect(exportedTasks).toHaveLength(1);
+    expect(exportedTasks[0]).toMatchObject({ title: 'Réelle modifiée', status: 'terminee' });
+    expect(exported).not.toContain('Secret de l\'autre');
+    expect(exported).not.toContain(stranger);
+    expect(exported).not.toContain(currentToken);
+    expect(exported).not.toContain(PASSWORD);
+    expect(exported).not.toMatch(/password|token/i);
+    await expect(page.getByText('Le fichier mes-donnees.json a été téléchargé.')).toBeVisible();
+
+    // Essai 8, CA118 : aucun cookie posé pendant tout le parcours
+    expect(await page.context().cookies()).toEqual([]);
+
     await page.getByLabel('Votre mot de passe, pour confirmer').fill('un-mauvais-mot-de-passe');
     await page.getByRole('button', { name: 'Supprimer définitivement mon compte' }).click();
     await expect(page.locator('#password-error')).toHaveText('Mot de passe incorrect.');
@@ -223,5 +254,6 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await expect(page.getByRole('alert')).toHaveText('Identifiants incorrects.');
+    expect(await page.context().cookies()).toEqual([]);
   });
 });

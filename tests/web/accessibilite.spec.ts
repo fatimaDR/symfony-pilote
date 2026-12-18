@@ -1,7 +1,7 @@
 // CA83 à CA85 (automatisables) et défauts corrigés sur le dialogue et les erreurs annoncées.
 
 import type { Locator, Page } from '@playwright/test';
-import { ALICE, expect, fillCredentials, PASSWORD, signInAs, test, type FakeApi } from './support';
+import { ALICE, expect, fillCredentials, PASSWORD, showNotFoundScreen, signInAs, test, type FakeApi } from './support';
 
 interface Problem {
   control: string;
@@ -209,7 +209,7 @@ test.describe('Clavier (CA84)', () => {
     for (const path of ['/taches/nouvelle', '/taches/1', '/compte']) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      await expect(page.getByText('Chargement')).toHaveCount(0);
+      await expect(page.getByText(/^Chargement de/)).toHaveCount(0);
       await walkWithTab(page, 'body');
     }
   });
@@ -544,5 +544,141 @@ test.describe('Téléphone de 360 px (CA85)', () => {
     await signInAs(page, api, ALICE, '/taches?status=terminee');
     await expect(page.getByText('Aucune tâche avec ce statut.')).toBeVisible();
     await assertUsable(page, 'filtre vide');
+  });
+
+  test('CA87, CA94 : la page « Données personnelles » tient dans 360 px, sans défilement horizontal', async ({ page }) => {
+    await page.goto('/donnees-personnelles');
+    await expect(page.getByRole('heading', { level: 1, name: 'Données personnelles' })).toBeVisible();
+    await assertUsable(page, 'données personnelles');
+  });
+
+  test('CA87 : à 360 px, le lien du pied de page est visible, assez grand, dans l\'écran et atteint au clavier, sur chaque écran', async ({ page, api }) => {
+    api.addTasks(ALICE, 22, (i) => ({ title: `Tâche ${i + 1}` }));
+    for (const screen of PUBLIC_SCREENS) {
+      await screen.open(page);
+      await assertFooterLink(page, `${screen.name} (non connecté)`, true);
+    }
+    await signInAs(page, api, ALICE, '/taches');
+    await expect(page.locator('li.task')).toHaveCount(20);
+    for (const screen of CONNECTED_SCREENS) {
+      await screen.open(page);
+      await assertFooterLink(page, `${screen.name} (connecté)`, true);
+    }
+  });
+});
+
+// --- Pied de page : lien « Données personnelles » (CA87) ---
+
+interface Screen {
+  name: string;
+  open: (page: Page) => Promise<void>;
+}
+
+async function openPath(page: Page, path: string, heading: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  await expect(page.getByText(/^Chargement de/)).toHaveCount(0);
+}
+
+const PUBLIC_SCREENS: Screen[] = [
+  { name: 'accueil', open: (page) => openPath(page, '/', 'Accueil') },
+  { name: 'connexion', open: (page) => openPath(page, '/connexion', 'Connexion') },
+  { name: 'inscription', open: (page) => openPath(page, '/inscription', 'Inscription') },
+  { name: 'données personnelles', open: (page) => openPath(page, '/donnees-personnelles', 'Données personnelles') },
+  {
+    name: 'page introuvable',
+    open: async (page) => {
+      await page.goto('/connexion');
+      await showNotFoundScreen(page);
+    },
+  },
+];
+
+const CONNECTED_SCREENS: Screen[] = [
+  { name: 'accueil', open: (page) => openPath(page, '/', 'Accueil') },
+  { name: 'tâches', open: (page) => openPath(page, '/taches', 'Mes tâches') },
+  { name: 'nouvelle tâche', open: (page) => openPath(page, '/taches/nouvelle', 'Nouvelle tâche') },
+  { name: 'compte', open: (page) => openPath(page, '/compte', 'Mon compte') },
+  { name: 'données personnelles', open: (page) => openPath(page, '/donnees-personnelles', 'Données personnelles') },
+  {
+    name: 'page introuvable',
+    open: async (page) => {
+      await page.goto('/taches');
+      await showNotFoundScreen(page);
+    },
+  },
+];
+
+/** Le lien est après le contenu, visible, de taille suffisante, dans l'écran, atteint avec Tab et son focus se voit. */
+async function assertFooterLink(page: Page, name: string, small: boolean): Promise<void> {
+  const link = page.getByRole('navigation', { name: 'Informations légales' }).getByRole('link', { name: 'Données personnelles' });
+  await expect(link, `${name} : lien du pied de page`).toBeVisible();
+  const placement = await link.evaluate((element) => {
+    const main = document.querySelector('main');
+    const box = element.getBoundingClientRect();
+    return {
+      afterMain: main !== null && (main.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      width: box.width,
+      height: box.height,
+      left: box.left,
+      right: box.right,
+      viewport: document.documentElement.clientWidth,
+      href: element.getAttribute('href'),
+    };
+  });
+  expect(placement.href, `${name} : destination`).toBe('/donnees-personnelles');
+  expect(placement.afterMain, `${name} : lien placé après le contenu`).toBe(true);
+  expect(placement.left, `${name} : lien dans l'écran (gauche)`).toBeGreaterThanOrEqual(0);
+  expect(placement.right, `${name} : lien dans l'écran (droite)`).toBeLessThanOrEqual(placement.viewport);
+  if (small) {
+    expect(placement.height, `${name} : hauteur du lien (WCAG 2.2, 24 px au moins)`).toBeGreaterThanOrEqual(24);
+    expect(placement.width, `${name} : largeur du lien`).toBeGreaterThanOrEqual(24);
+  }
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+    window.scrollTo(0, 0);
+  });
+  await tabTo(page, link, 200);
+  const ring = await focusRing(page);
+  expect(ring.style === 'none' || ring.width < 2, `${name} : focus visible sur le lien (${ring.style} ${ring.width}px)`).toBe(false);
+  await expect(link).toBeInViewport();
+}
+
+test.describe('Pied de page : lien « Données personnelles » au clavier (CA87)', () => {
+  test('CA87 : visiteur non connecté, le lien est présent et atteint avec Tab sur chaque écran', async ({ page }) => {
+    for (const screen of PUBLIC_SCREENS) {
+      await screen.open(page);
+      await assertFooterLink(page, `${screen.name} (non connecté)`, false);
+    }
+  });
+
+  test('CA87 : utilisateur connecté, le lien est présent et atteint avec Tab sur chaque écran', async ({ page, api }) => {
+    api.addTasks(ALICE, 25, (i) => ({ title: `Tâche ${i + 1}` }));
+    await signInAs(page, api, ALICE, '/taches');
+    await expect(page.locator('li.task')).toHaveCount(20);
+    for (const screen of CONNECTED_SCREENS) {
+      await screen.open(page);
+      await assertFooterLink(page, `${screen.name} (connecté)`, false);
+    }
+  });
+
+  test('CA87 : Entrée sur le lien ouvre la page, aria-current la désigne, et le lien reste présent sur elle', async ({ page }) => {
+    await page.goto('/connexion');
+    const link = page.getByRole('navigation', { name: 'Informations légales' }).getByRole('link', { name: 'Données personnelles' });
+    await expect(link).not.toHaveAttribute('aria-current', 'page');
+    await tabTo(page, link, 200);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/donnees-personnelles');
+    await expect(page.getByRole('heading', { level: 1, name: 'Données personnelles' })).toBeVisible();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('CA94 : sur la page « Données personnelles », tous les éléments interactifs sont atteints avec un focus visible', async ({ page }) => {
+    await page.goto('/donnees-personnelles');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await walkWithTab(page, 'body');
   });
 });

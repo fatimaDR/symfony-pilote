@@ -279,6 +279,8 @@ test.describe('Erreurs de service (CA77 à CA81)', () => {
     await fillCredentials(page, ALICE, PASSWORD);
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await expect(page).toHaveURL('/taches');
+    // L'adresse change avant que la liste soit demandée : on attend la requête au lieu de la supposer faite.
+    await expect.poll(() => api.callsTo('GET', LIST).length, { message: 'la liste doit avoir été demandée' }).toBeGreaterThan(0);
     const token = api.callsTo('GET', LIST)[0]?.token ?? '';
     expect(token).toMatch(/^[0-9a-f]{64}$/);
 

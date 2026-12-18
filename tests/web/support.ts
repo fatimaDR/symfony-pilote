@@ -86,6 +86,8 @@ export class FakeApi {
   readonly unexpected: string[] = [];
   readonly users = new Map<string, string>();
   readonly tokens = new Map<string, string>();
+  /** Corps JSON envoyés par GET /api/account/export, dans l'ordre. */
+  readonly exports: string[] = [];
   tasks: FakeTask[] = [];
   private nextTaskId = 1;
   private nextToken = 1;
@@ -229,9 +231,12 @@ export class FakeApi {
       this.tokens.delete(call.token);
       return { status: 204 };
     }
-    if (path.startsWith('/api/tasks') || path === '/api/account/delete') {
+    if (path.startsWith('/api/tasks') || path === '/api/account/delete' || path === '/api/account/export') {
       if (owner === null) {
         return problem(401, 'Une authentification valide est requise.');
+      }
+      if (method === 'GET' && path === '/api/account/export') {
+        return this.exportAccount(owner);
       }
       if (method === 'POST' && path === '/api/account/delete') {
         return this.deleteAccount(owner, call.body);
@@ -311,6 +316,26 @@ export class FakeApi {
       }
     }
     return { status: 204 };
+  }
+
+  /** Contrat de l'ADR 005 : e-mail et toutes les tâches (id décroissant), JSON lisible, pièce jointe, jamais en cache. */
+  private exportAccount(owner: string): Reply {
+    const tasks = this.tasks
+      .filter((task) => task.owner === owner)
+      .sort((a, b) => b.id - a.id)
+      .map(toView);
+    const text = JSON.stringify({ exportedAt: new Date().toISOString(), account: { email: owner }, tasks }, null, 4);
+    this.exports.push(text);
+    return {
+      status: 200,
+      contentType: 'application/json; charset=UTF-8',
+      headers: {
+        'Content-Disposition': 'attachment; filename="mes-donnees.json"',
+        'Cache-Control': 'no-store, private',
+        'X-Content-Type-Options': 'nosniff',
+      },
+      body: text,
+    };
   }
 
   private list(owner: string, query: URLSearchParams): Reply {
@@ -495,4 +520,16 @@ export async function loginThroughForm(page: Page, api: FakeApi, email: string):
 /** Dates et libellés de la liste : titres des lignes affichées, dans l'ordre. */
 export async function listedTitles(page: Page): Promise<string[]> {
   return page.locator('li.task .task-title').allTextContents();
+}
+
+/**
+ * Affiche l'écran « Page introuvable » : le serveur ne sert qu'une liste fermée d'adresses (les autres donnent sa
+ * propre 404), cet écran n'existe donc que par navigation interne. On change l'adresse sans recharger la page.
+ */
+export async function showNotFoundScreen(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/page-inexistante');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page.getByRole('heading', { level: 1, name: 'Page introuvable' })).toBeVisible();
 }
