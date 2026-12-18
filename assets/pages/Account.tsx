@@ -95,8 +95,8 @@ export function Account() {
       <section aria-labelledby="export-title">
         <h2 id="export-title">Télécharger mes données</h2>
         <p>
-          Le fichier mes-donnees.json contient votre e-mail et toutes vos tâches (titre, description, statut, priorité,
-          échéance). Le nombre de téléchargements est limité à 5 par heure.
+          Le fichier mes-donnees.json contient votre e-mail, toutes vos tâches (titre, description, statut, priorité,
+          échéance, étiquettes) et toutes vos étiquettes. Le nombre de téléchargements est limité à 5 par heure.
         </p>
         <button
           type="button"
@@ -111,8 +111,8 @@ export function Account() {
       <section aria-labelledby="delete-title">
         <h2 id="delete-title">Supprimer mon compte</h2>
         <p>
-          La suppression est immédiate et définitive. Elle efface votre compte, toutes vos tâches et vos connexions sur
-          tous vos appareils. Rien ne pourra être récupéré.
+          La suppression est immédiate et définitive. Elle efface votre compte, toutes vos tâches, toutes vos étiquettes et
+          vos connexions sur tous vos appareils. Rien ne pourra être récupéré.
         </p>
         <p>
           Il ne reste que des compteurs de limitation, sans e-mail ni adresse IP lisibles : ils seront supprimés au

@@ -2,17 +2,29 @@ import { useRef, useState, type FormEvent } from 'react';
 import { createTask, updateTask } from '../api';
 import { navigate, PATHS } from '../router';
 import { getLastListPath } from '../session';
-import { TASK_PRIORITIES, TASK_STATUSES, toStatus, type Task, type TaskInput } from '../types';
+import {
+  LABEL_MAX_PER_TASK,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  toStatus,
+  type LabelSummary,
+  type Task,
+  type TaskInput,
+} from '../types';
 import { Alert } from './Alert';
 import { Field } from './Field';
 import { errorsFromFailure, NO_ERRORS, type FormErrors } from './formErrors';
+import { LabelPicker } from './LabelPicker';
 import { PRIORITY_LABELS, STATUS_LABELS, toPriority } from './labels';
+import type { LoadState } from './useLoad';
 import { useFocusFirstError, useSubmit } from './useSubmit';
 
-const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate'] as const;
+const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate', 'labelIds'] as const;
 // Texte de TaskInput.php, pour une date incomplète que le navigateur rend comme une valeur vide.
 // Texte de TaskInput.php pour un titre vide.
 const EMPTY_TITLE = 'Le titre ne doit pas être vide.';
+// Texte de TaskInput.php pour plus de 10 étiquettes : la demande n'est pas envoyée.
+const TOO_MANY_LABELS = 'Une tâche porte 10 étiquettes au plus.';
 const BAD_DATE = "L'échéance doit être une date réelle au format AAAA-MM-JJ.";
 
 interface TaskEditorProps {
@@ -20,15 +32,19 @@ interface TaskEditorProps {
   task: Task | null;
   /** Appelé si l'API répond 404 à l'enregistrement. */
   onMissing: () => void;
+  /** Étiquettes du compte : tant qu'elles ne sont pas chargées, `labelIds` n'est jamais envoyé. */
+  labels: LoadState<LabelSummary[]>;
+  onRetryLabels: () => void;
 }
 
 /** Mêmes champs en création et en modification. */
-export function TaskEditor({ task, onMissing }: TaskEditorProps) {
+export function TaskEditor({ task, onMissing, labels, onRetryLabels }: TaskEditorProps) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [status, setStatus] = useState(task?.status ?? 'a_faire');
   const [priority, setPriority] = useState(task?.priority ?? 'normale');
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
+  const [labelIds, setLabelIds] = useState<number[]>(task?.labels.map((label) => label.id) ?? []);
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
   const [attempt, setAttempt] = useState(0);
   const form = useRef<HTMLFormElement>(null);
@@ -52,6 +68,10 @@ export function TaskEditor({ task, onMissing }: TaskEditorProps) {
       if (dateInput.current?.validity.badInput === true) {
         missing.dueDate = BAD_DATE;
       }
+      const sendLabels = labels.kind === 'ready';
+      if (sendLabels && labelIds.length > LABEL_MAX_PER_TASK) {
+        missing.labelIds = TOO_MANY_LABELS;
+      }
       if (Object.keys(missing).length > 0) {
         refuse({ fields: missing, general: null });
         return;
@@ -62,6 +82,8 @@ export function TaskEditor({ task, onMissing }: TaskEditorProps) {
         status,
         priority,
         dueDate: dueDate === '' ? null : dueDate,
+        // Liste non chargée : le champ est omis, les étiquettes de la tâche restent telles quelles.
+        ...(sendLabels ? { labelIds } : {}),
       };
       const result = task === null ? await createTask(input, signal) : await updateTask(task.id, input, signal);
       if (result.kind === 'ok') {
@@ -138,6 +160,13 @@ export function TaskEditor({ task, onMissing }: TaskEditorProps) {
           />
         )}
       </Field>
+      <LabelPicker
+        state={labels}
+        selected={labelIds}
+        onChange={setLabelIds}
+        onRetry={onRetryLabels}
+        error={errors.fields.labelIds}
+      />
       <div className="actions">
         <button type="submit" className="button" disabled={busy}>
           {busy ? 'Enregistrement…' : task === null ? 'Créer la tâche' : 'Enregistrer'}

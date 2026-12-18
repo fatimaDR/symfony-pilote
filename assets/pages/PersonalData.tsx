@@ -7,6 +7,7 @@ const PROCESSED_DATA = [
   'Jetons de connexion, gardés uniquement sous forme hachée.',
   'Jeton de session, gardé dans le navigateur et jamais dans un cookie.',
   'Titre, description, statut, priorité et échéance de chaque tâche.',
+  'Nom de chaque étiquette, saisi librement, et ses liens avec les tâches.',
   'Adresse IP des demandes d\'inscription et de connexion, gardée sous forme d\'empreinte dans les compteurs de limitation.',
   'Compteurs de limitation des abus, sans adresse IP ni e-mail lisibles.',
   'Journaux de l\'API : classe, code, fichier et ligne des erreurs internes, sans message.',
@@ -16,7 +17,8 @@ const PROCESSED_DATA = [
 
 const RETENTION = [
   'Compte et tâches : conservés tant que le compte existe.',
-  'Suppression du compte : le compte, ses tâches et ses jetons sont effacés.',
+  'Suppression du compte : le compte, ses tâches, ses étiquettes et ses jetons sont effacés.',
+  'Étiquettes : conservées jusqu\'à leur suppression par l\'utilisateur ou la suppression du compte, sans copie (ni journal binaire, ni sauvegarde).',
   'Jetons de connexion : valables une heure.',
   'Jetons expirés : supprimés à chaque connexion réussie ; une fois la purge planifiée, au plus tard 24 heures après expiration.',
   'Compteurs de limitation : supprimés au plus tard 24 heures après la fin de leur fenêtre, une fois la purge planifiée.',
@@ -75,6 +77,10 @@ export function PersonalData() {
           ))}
         </ul>
         <p>
+          Le nom d'une étiquette est un texte libre. Évitez d'y écrire des données sensibles (par exemple de santé) ou
+          le nom d'une personne : il est enregistré tel que vous le saisissez.
+        </p>
+        <p>
           Le service ne pose aucun cookie et ne mesure pas son audience. Il ne charge aucune ressource extérieure.
         </p>
       </section>
@@ -95,12 +101,12 @@ export function PersonalData() {
       <section aria-labelledby="export-title">
         <h2 id="export-title">Télécharger ou supprimer vos données</h2>
         <p>
-          Depuis « Mon compte », vous pouvez télécharger un fichier JSON contenant votre adresse e-mail et toutes vos
-          tâches. Il ne contient ni mot de passe, ni jeton. Le service ne le conserve pas. Les demandes d'export sont
+          Depuis « Mon compte », vous pouvez télécharger un fichier JSON contenant votre adresse e-mail, toutes vos
+          tâches et toutes vos étiquettes. Il ne contient ni mot de passe, ni jeton. Le service ne le conserve pas. Les demandes d'export sont
           limitées à 5 par heure et par compte.
         </p>
         <p>
-          Toujours depuis « Mon compte », vous pouvez supprimer votre compte : le compte, ses tâches et ses jetons sont
+          Toujours depuis « Mon compte », vous pouvez supprimer votre compte : le compte, ses tâches, ses étiquettes et ses jetons sont
           effacés immédiatement. Les compteurs de limitation disparaissent ensuite selon les durées ci-dessus. Aucune
           sauvegarde ni journal binaire n'est tenu.
         </p>

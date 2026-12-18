@@ -31,15 +31,8 @@ export function taskPath(id: number): string {
   return `${PATHS.tasks}/${id}`;
 }
 
-/**
- * Adresse de la liste. `label` est répété (label=1&label=2) pour rester identique au paramètre de l'API.
- * La forme (status, page) sans étiquette reste acceptée jusqu'à la tâche 11, qui met à jour ses appelants.
- */
-export function tasksPath(status: TaskStatus | null, page: number): string;
-export function tasksPath(status: TaskStatus | null, labels: readonly number[], page: number): string;
-export function tasksPath(status: TaskStatus | null, second: readonly number[] | number, third?: number): string {
-  const labels = typeof second === 'number' ? [] : second;
-  const page = typeof second === 'number' ? second : (third ?? 1);
+/** Adresse de la liste. `label` est répété (label=1&label=2) pour rester identique au paramètre de l'API. */
+export function tasksPath(status: TaskStatus | null, labels: readonly number[], page: number): string {
   const params = new URLSearchParams();
   if (status !== null) {
     params.set('status', status);

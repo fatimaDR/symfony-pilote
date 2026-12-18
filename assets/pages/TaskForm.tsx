@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getTask } from '../api';
+import { getTask, listLabels } from '../api';
 import { Alert } from '../components/Alert';
 import { failureMessage } from '../components/formErrors';
 import { Link } from '../components/Link';
@@ -8,7 +8,7 @@ import { TaskEditor } from '../components/TaskEditor';
 import { useLoad } from '../components/useLoad';
 import { PATHS } from '../router';
 import { getLastListPath } from '../session';
-import type { Task } from '../types';
+import type { LabelSummary, Task } from '../types';
 
 export function MissingTask() {
   return (
@@ -25,6 +25,7 @@ export function MissingTask() {
 
 function EditTask({ id }: { id: number }) {
   const { state, reload } = useLoad<Task>(String(id), (signal) => getTask(id, signal));
+  const labels = useLoad<LabelSummary[]>('labels', listLabels);
   const [missing, setMissing] = useState(false);
 
   if (missing || (state.kind === 'failed' && state.failure.kind === 'not-found')) {
@@ -44,18 +45,28 @@ function EditTask({ id }: { id: number }) {
           </button>
         </>
       )}
-      {state.kind === 'ready' && <TaskEditor task={state.data} onMissing={() => setMissing(true)} />}
+      {state.kind === 'ready' && (
+        <TaskEditor
+          task={state.data}
+          onMissing={() => setMissing(true)}
+          labels={labels.state}
+          onRetryLabels={labels.reload}
+        />
+      )}
+    </Page>
+  );
+}
+
+function NewTask() {
+  const labels = useLoad<LabelSummary[]>('labels', listLabels);
+  return (
+    <Page title="Nouvelle tâche">
+      <TaskEditor task={null} onMissing={() => undefined} labels={labels.state} onRetryLabels={labels.reload} />
     </Page>
   );
 }
 
 /** Création (taskId null) ou modification d'une tâche. */
 export function TaskForm({ taskId }: { taskId: number | null }) {
-  return taskId === null ? (
-    <Page title="Nouvelle tâche">
-      <TaskEditor task={null} onMissing={() => undefined} />
-    </Page>
-  ) : (
-    <EditTask id={taskId} />
-  );
+  return taskId === null ? <NewTask /> : <EditTask id={taskId} />;
 }
