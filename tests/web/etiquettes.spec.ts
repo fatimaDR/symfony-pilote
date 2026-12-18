@@ -2,7 +2,7 @@
 // le vrai serveur est dans parcours-reel.spec.ts. Une requête /api/ non prévue fait échouer le test.
 
 import type { Locator, Page } from '@playwright/test';
-import { ALICE, BOB, expect, listedTitles, LABEL_EXISTS, LABEL_MAX, problem, signInAs, test, UNKNOWN_LABEL, type FakeApi, type FakeLabel } from './support';
+import { ALICE, BOB, expect, LABEL_EXISTS, LABEL_MAX, problem, signInAs, test, UNKNOWN_LABEL, type FakeApi, type FakeLabel } from './support';
 
 const LABELS = /^\/api\/labels$/;
 const LABEL_ONE = /^\/api\/labels\/\d+$/;
@@ -815,12 +815,12 @@ test.describe('Liste des tâches : filtre par étiquettes (CA173 à CA175)', () 
 
     await filter.getByRole('checkbox', { name: 'Travail' }).check();
     await expect(page).toHaveURL(`/taches?label=${travail.id}`);
-    expect(await listedTitles(page)).toEqual(['TMU', 'TU', 'T1']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['TMU', 'TU', 'T1']);
     await expect(page.getByRole('status').filter({ hasText: 'avec cette étiquette' })).toHaveText('3 tâches avec cette étiquette');
 
     await filter.getByRole('checkbox', { name: 'Urgent' }).check();
     await expect(page).toHaveURL(`/taches?label=${travail.id}&label=${urgent.id}`);
-    expect(await listedTitles(page)).toEqual(['TMU', 'TU']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['TMU', 'TU']);
     await expect(page.getByRole('status').filter({ hasText: 'avec ces étiquettes' })).toHaveText('2 tâches avec ces étiquettes');
     const last = api.callsTo('GET', TASKS).at(-1);
     expect(last?.query.getAll('label')).toEqual([String(travail.id), String(urgent.id)]);
@@ -872,7 +872,7 @@ test.describe('Liste des tâches : filtre par étiquettes (CA173 à CA175)', () 
     await expect(page.getByRole('button', { name: 'Retirer le filtre Travail' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retirer le filtre Urgent' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retirer le filtre Maison' })).toHaveCount(0);
-    expect(await listedTitles(page)).toEqual(['TMU', 'TU']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['TMU', 'TU']);
     expect(api.callsTo('GET', TASKS).at(-1)?.query.getAll('label')).toEqual([String(travail.id), String(urgent.id)]);
     expect(maison.id).toBeGreaterThan(0);
   });
@@ -945,13 +945,13 @@ test.describe('Liste des tâches : filtre par étiquettes (CA173 à CA175)', () 
     api.attach(api.addTask(ALICE, { title: 'Garde' }), travail, ephemere);
     api.addTask(ALICE, { title: 'Autre' });
     await signInAs(page, api, ALICE, `/taches?label=${travail.id}&label=${ephemere.id}`);
-    expect(await listedTitles(page)).toEqual(['Garde']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['Garde']);
 
     api.removeLabel(ephemere.id); // autre onglet ou autre appareil
     await page.getByRole('button', { name: 'Retirer le filtre Travail' }).click(); // nouvelle liste : 422 avec le seul filtre restant
     await expect(page).toHaveURL('/taches');
     await expect(page.locator('li.task')).toHaveCount(2);
-    expect(await listedTitles(page)).toEqual(['Autre', 'Garde']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['Autre', 'Garde']);
 
     // Cas visé : l'adresse porte encore l'étiquette supprimée.
     const gone = api.addLabel(ALICE, 'Disparaît');
@@ -965,7 +965,7 @@ test.describe('Liste des tâches : filtre par étiquettes (CA173 à CA175)', () 
     await expect(page.getByRole('checkbox', { name: 'Disparaît' })).toHaveCount(0); // la liste des étiquettes est relue
     await expect(page.getByRole('checkbox', { name: 'Travail' })).toBeChecked();
     await expect(page.locator('li.task')).toHaveCount(1);
-    expect(await listedTitles(page)).toEqual(['Garde']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['Garde']);
   });
 
   test('CA175 : adresse ouverte avec une étiquette inconnue, message, filtre retiré, liste complète', async ({ page, api }) => {
@@ -1016,7 +1016,7 @@ test.describe('Liste des tâches : filtre par étiquettes (CA173 à CA175)', () 
     await page.goBack();
     await expect(page).toHaveURL(`/taches?label=${travail.id}`);
     await expect(page.getByRole('checkbox', { name: 'Urgent' })).not.toBeChecked();
-    expect(await listedTitles(page)).toEqual(['TMU', 'TU', 'T1']);
+    await expect(page.locator('li.task .task-title')).toHaveText(['TMU', 'TU', 'T1']);
   });
 
   test('CA176 : échec du chargement des étiquettes dans le filtre, message, « Réessayer » ; les tâches restent affichées', async ({ page, api }) => {

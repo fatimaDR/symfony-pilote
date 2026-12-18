@@ -1,6 +1,6 @@
 // CA73 à CA76 (suppression du compte) et CA77 à CA82 (erreurs de service, contenu affiché).
 
-import { ALICE, expect, fillCredentials, listedTitles, PASSWORD, problem, signInAs, storedSession, test } from './support';
+import { ALICE, expect, fillCredentials, PASSWORD, problem, signInAs, storedSession, test } from './support';
 
 const LIST = /^\/api\/tasks$/;
 const DELETE_ACCOUNT = /^\/api\/account\/delete$/;
@@ -337,7 +337,7 @@ test.describe('Contenu affiché (CA82)', () => {
     await page.getByLabel('Description (facultative)').fill(HTML_DESCRIPTION);
     await page.getByRole('button', { name: 'Créer la tâche' }).click();
     await expect(page.locator('li.task .task-title')).toHaveText(HTML_TITLE);
-    expect(await listedTitles(page)).toEqual([HTML_TITLE]);
+    await expect(page.locator('li.task .task-title')).toHaveText([HTML_TITLE]);
     await expect(page.locator('main img, main script, main b')).toHaveCount(0);
     expect(await page.evaluate(() => Reflect.get(window, '__xss'))).toBeUndefined();
   });
