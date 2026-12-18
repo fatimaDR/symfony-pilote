@@ -10,11 +10,13 @@ export function TaskRow({ task, onDelete }: { task: Task; onDelete: (task: Task)
       <dl className="task-meta">
         <div>
           <dt>Statut</dt>
-          <dd>{STATUS_LABELS[task.status]}</dd>
+          <dd>
+            <span className={`status-badge status-${task.status}`}>{STATUS_LABELS[task.status]}</span>
+          </dd>
         </div>
         <div>
           <dt>Priorité</dt>
-          <dd>{PRIORITY_LABELS[task.priority]}</dd>
+          <dd className={`priority-${task.priority}`}>{PRIORITY_LABELS[task.priority]}</dd>
         </div>
         <div>
           <dt>Échéance</dt>
@@ -41,7 +43,7 @@ export function TaskRow({ task, onDelete }: { task: Task; onDelete: (task: Task)
         </Link>
         <button
           type="button"
-          className="button button-secondary"
+          className="button button-secondary button-quiet-danger"
           aria-label={`Supprimer la tâche ${task.title}`}
           onClick={() => onDelete(task)}
         >
