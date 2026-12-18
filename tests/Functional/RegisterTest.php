@@ -307,17 +307,28 @@ final class RegisterTest extends ApiTestCase
         self::assertStringNotContainsString($ip, $window->getId());
         self::assertMatchesRegularExpression('/^registration-[0-9a-f]{64}$/', $window->getId());
 
-        // Stockage réel : aucun fichier du pool (clé ou valeur) ne contient l'IP lisible.
-        $dir = (string) (new \ReflectionProperty($cache, 'directory'))->getValue($cache);
+        // Connexions réussie et ratée, depuis la même IP, avec un e-mail en casse mixte.
+        $email = 'Alice@Example.TEST';
+        $this->jsonRequest('POST', '/api/login', ['email' => $email, 'password' => self::PASSWORD], null, ['REMOTE_ADDR' => $ip]);
+        self::assertResponseStatusCodeSame(200);
+        $this->jsonRequest('POST', '/api/login', ['email' => $email, 'password' => 'mauvais-mot-de-passe-2'], null, ['REMOTE_ADDR' => $ip]);
+        self::assertResponseStatusCodeSame(401);
+
+        // Stockage réel : aucun fichier des pools de cache, dans kernel.share_dir (nom ou contenu) ne contient l'IP ni l'e-mail.
+        $dir = static::getContainer()->getParameter('kernel.share_dir').'/pools';
         self::assertDirectoryExists($dir);
         $files = 0;
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
-            if ($file->isFile()) {
-                ++$files;
-                self::assertStringNotContainsString($ip, (string) file_get_contents($file->getPathname()), $file->getPathname());
+            if (!$file->isFile()) {
+                continue;
+            }
+            ++$files;
+            $haystack = $file->getPathname().(string) file_get_contents($file->getPathname());
+            foreach ([$ip, $email, strtolower($email)] as $needle) {
+                self::assertStringNotContainsString($needle, $haystack, $file->getPathname());
             }
         }
-        self::assertGreaterThan(0, $files);
+        self::assertGreaterThan(0, $files, 'Au moins un fichier de pool doit être lu.');
     }
 
     public function testTwoIpsHaveSeparateCounters(): void

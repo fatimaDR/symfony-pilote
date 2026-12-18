@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use Symfony\Component\Cache\Adapter\AdapterInterface;
+use Symfony\Component\RateLimiter\Policy\Window;
+use Symfony\Component\RateLimiter\Storage\CacheStorage;
+
 /**
  * CA95 à CA102 : export des données du compte appelant.
  */
@@ -39,6 +43,7 @@ final class AccountExportTest extends ApiTestCase
         return [
             'users' => $this->connection()->fetchAllAssociative('SELECT * FROM app_user ORDER BY id'),
             'tasks' => $this->connection()->fetchAllAssociative('SELECT * FROM task ORDER BY id'),
+            'tokens' => $this->connection()->fetchAllAssociative('SELECT * FROM access_token ORDER BY id'),
         ];
     }
 
@@ -106,8 +111,22 @@ final class AccountExportTest extends ApiTestCase
     {
         $token = $this->createUserAndToken(self::ALICE, self::PASSWORD);
 
-        foreach ([null, 'jeton-invente', ''] as $bad) {
-            $this->jsonRequest('GET', '/api/account/export', null, $bad);
+        // Jeton valide à l'origine, puis révoqué par la déconnexion : il ne doit plus servir.
+        $this->jsonRequest('POST', '/api/login', ['email' => self::ALICE, 'password' => self::PASSWORD]);
+        $loggedOut = (string) $this->responseData()['token'];
+        $this->jsonRequest('POST', '/api/logout', null, $loggedOut);
+        self::assertResponseStatusCodeSame(204);
+
+        $cases = [
+            [null, []],
+            ['jeton-invente', []],
+            ['', []],
+            [$loggedOut, []],
+            [null, ['HTTP_AUTHORIZATION' => 'Basic '.base64_encode(self::ALICE.':'.self::PASSWORD)]],
+            [null, ['HTTP_AUTHORIZATION' => 'Bearer']],
+        ];
+        foreach ($cases as [$bad, $headers]) {
+            $this->jsonRequest('GET', '/api/account/export', null, $bad, $headers);
             self::assertResponseStatusCodeSame(401);
             self::assertSame('application/problem+json', $this->client->getResponse()->headers->get('Content-Type'));
             self::assertStringNotContainsString(self::ALICE, (string) $this->client->getResponse()->getContent());
@@ -127,12 +146,25 @@ final class AccountExportTest extends ApiTestCase
             $this->export($alice);
         }
         $this->jsonRequest('GET', '/api/account/export', null, $alice);
+        self::assertResponseStatusCodeSame(429);
 
+        // Le limiteur date sa fenêtre à la microseconde et arrondit Retry-After à la seconde supérieure :
+        // une fenêtre entamée à S+0,3 donne légitimement 3601 (jamais d'invitation à revenir trop tôt).
+        // Pour une borne exacte, on date la fenêtre pleine à une seconde entière, comme RegisterTest.
+        $cache = static::getContainer()->get('cache.rate_limiter');
+        self::assertInstanceOf(AdapterInterface::class, $cache);
+        $userId = (int) $this->connection()->fetchOne('SELECT id FROM app_user WHERE email = ?', [self::ALICE]);
+        $started = (float) time();
+        $window = new Window('account_export-'.$userId, 3600, 5, $started);
+        $window->add(5, $started);
+        (new CacheStorage($cache))->save($window);
+
+        $this->jsonRequest('GET', '/api/account/export', null, $alice);
         self::assertResponseStatusCodeSame(429);
         $response = $this->client->getResponse();
         $retryAfter = (int) $response->headers->get('Retry-After');
-        self::assertGreaterThan(0, $retryAfter);
-        self::assertLessThanOrEqual(3601, $retryAfter); // 1 h, plus l'arrondi à la seconde de max(1, ...)
+        self::assertGreaterThanOrEqual(3500, $retryAfter);
+        self::assertLessThanOrEqual(3600, $retryAfter);
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
         self::assertStringNotContainsString(self::ALICE, (string) $response->getContent());
 

@@ -45,6 +45,20 @@ final class LogPrivacyTest extends ApiTestCase
         $this->jsonRequest($method, $uri, $body, $token, ['REMOTE_ADDR' => self::IP]);
     }
 
+    /** Répète la requête jusqu'au 429 (10 essais au plus) ; échoue si le refus n'arrive jamais. */
+    private function assertRefusedWith429(callable $attempt): void
+    {
+        for ($i = 0; $i < 10; ++$i) {
+            $attempt($i);
+            if (429 === $this->client->getResponse()->getStatusCode()) {
+                self::assertResponseStatusCodeSame(429);
+
+                return;
+            }
+        }
+        self::fail('Aucun 429 après 10 essais.');
+    }
+
     public function testRealJourneyWritesNoPersonalDataInTheLog(): void
     {
         $this->client->disableReboot();
@@ -90,8 +104,13 @@ final class LogPrivacyTest extends ApiTestCase
         $this->call('DELETE', '/api/tasks/'.$id, null, $token);
         self::assertResponseStatusCodeSame(204);
         $this->call('POST', '/api/account/delete', ['password' => self::WRONG_PASSWORD], $token);
+        self::assertResponseStatusCodeSame(403);
         $this->call('POST', '/api/account/delete', ['password' => self::PASSWORD], $token);
         self::assertResponseStatusCodeSame(204);
+
+        // Connexions ratées avec l'e-mail repère jusqu'au refus (5 par minute), puis inscriptions depuis l'IP repère.
+        $this->assertRefusedWith429(fn (int $i) => $this->call('POST', '/api/login', ['email' => self::EMAIL, 'password' => self::WRONG_PASSWORD]));
+        $this->assertRefusedWith429(fn (int $i) => $this->call('POST', '/api/register', ['email' => 'autre'.$i.'@example.test', 'password' => self::PASSWORD]));
 
         $log = $this->log();
         // Le fichier est vidé dans setUp() : seules les lignes écrites pendant ce test sont lues.
