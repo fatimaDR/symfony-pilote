@@ -7,6 +7,8 @@ import type { LoadState } from './useLoad';
 interface LabelPickerProps {
   /** Étiquettes du compte, telles que l'API les a rendues. */
   state: LoadState<LabelSummary[]>;
+  /** Création : un échec de chargement n'a rien à préserver, la tâche est créée sans étiquette. */
+  mode: 'create' | 'edit';
   selected: readonly number[];
   onChange: (ids: number[]) => void;
   /** Relance le chargement des étiquettes après un échec. */
@@ -17,7 +19,7 @@ interface LabelPickerProps {
 const GROUP = 'label-picker';
 
 /** Groupe de cases à cocher : une par étiquette du compte. */
-export function LabelPicker({ state, selected, onChange, onRetry, error }: LabelPickerProps) {
+export function LabelPicker({ state, mode, selected, onChange, onRetry, error }: LabelPickerProps) {
   const hintId = `${GROUP}-hint`;
   const errorId = error === undefined ? undefined : `${GROUP}-error`;
   const describedBy = [hintId, errorId].filter((value) => value !== undefined).join(' ');
@@ -36,8 +38,10 @@ export function LabelPicker({ state, selected, onChange, onRetry, error }: Label
       {state.kind === 'failed' && (
         <>
           <Alert tone="info">
-            Les étiquettes n'ont pas pu être chargées. Si vous enregistrez maintenant, les étiquettes de la tâche ne
-            seront pas modifiées.
+            Les étiquettes n'ont pas pu être chargées.{' '}
+            {mode === 'create'
+              ? 'La tâche sera créée sans étiquette.'
+              : 'Si vous enregistrez maintenant, les étiquettes de la tâche ne seront pas modifiées.'}
           </Alert>
           <button type="button" className="button button-secondary" onClick={onRetry}>
             Réessayer

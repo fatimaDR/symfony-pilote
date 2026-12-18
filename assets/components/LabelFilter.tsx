@@ -66,7 +66,8 @@ export function LabelFilter({ state, selected, onToggle, onRemove, onRetry }: La
           <p>Filtres actifs :</p>
           <ul className="label-filter-active">
             {selected.map((id) => {
-              const name = known.get(id) ?? `Étiquette n° ${id}`;
+              // Liste prête sans cet identifiant : on ne prétend rien (supprimée, ou d'un autre compte). Sinon, le nom n'est pas encore connu.
+              const name = known.get(id) ?? (state.kind === 'ready' ? 'Étiquette inconnue' : `Étiquette n° ${id}`);
               return (
                 <li key={id}>
                   <span className="label-tag">{name}</span>

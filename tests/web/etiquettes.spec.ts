@@ -248,6 +248,49 @@ test.describe('Écran Étiquettes : création (CA168)', () => {
   });
 });
 
+test.describe('Écran Étiquettes : relectures (CA176)', () => {
+  test('CA176 : une création pendant le premier chargement dont la relecture échoue ne laisse pas « Chargement » : erreur et « Réessayer »', async ({ page, api }) => {
+    await signInAs(page, api, ALICE, '/connexion');
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.rule('GET', LABELS, async () => {
+      reads += 1;
+      if (reads === 1) {
+        await gate; // le premier chargement reste en attente
+        return undefined;
+      }
+      return reads === 2 ? { status: 500 } : undefined;
+    });
+    await page.goto('/etiquettes');
+    await expect(page.getByText('Chargement des étiquettes…')).toBeVisible();
+    await createLabelOnScreen(page, 'Pendant le chargement');
+    await expect(page.getByRole('alert')).toHaveText('Une erreur est survenue. Réessayez dans un moment.');
+    await expect(page.getByText('Chargement des étiquettes…')).toHaveCount(0);
+    release();
+    await page.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(labelRow(page, 'Pendant le chargement')).toBeVisible();
+  });
+
+  test('CA176 : un 404 dont la relecture discrète échoue ne dit pas « La liste a été actualisée » ; elle le dit si la relecture réussit', async ({ page, api }) => {
+    const gone = api.addLabel(ALICE, 'Disparue');
+    api.addLabel(ALICE, 'Restante');
+    await signInAs(page, api, ALICE, '/etiquettes');
+    await page.getByRole('button', { name: "Renommer l'étiquette Disparue" }).click();
+    api.removeLabel(gone.id);
+    api.respondOnce('GET', LABELS, { status: 500 });
+    const reads = api.callsTo('GET', LABELS).length;
+    await page.getByLabel("Nouveau nom de l'étiquette « Disparue »").fill('Nouvelle');
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByText('Étiquette introuvable.', { exact: true })).toBeVisible();
+    await expect.poll(() => api.callsTo('GET', LABELS).length).toBe(reads + 1);
+    await expect(page.getByText('La liste a été actualisée')).toHaveCount(0);
+    await expect(page.getByText('Chargement des étiquettes…')).toHaveCount(0);
+  });
+});
+
 test.describe('Écran Étiquettes : renommage (CA169)', () => {
   test('CA169, CA140 : renommer au clavier, le nom change, le focus revient sur « Renommer », les tâches gardent l\'étiquette', async ({ page, api }) => {
     const travail = api.addLabel(ALICE, 'Travail');
@@ -648,6 +691,69 @@ test.describe('Sélecteur d\'étiquettes dans le formulaire de tâche (CA171)', 
     await expect(page).toHaveURL('/taches');
     expect(api.callsTo('PATCH', TASK_ONE)[0]?.body).toMatchObject({ labelIds: [] });
     expect(task.labelIds).toEqual([]);
+  });
+
+  test('CA171 : étiquette attachée puis supprimée, liste en 500, « Réessayer » : elle est retirée, dite, et l\'enregistrement réussit', async ({ page, api }) => {
+    const travail = api.addLabel(ALICE, 'Travail');
+    const gone = api.addLabel(ALICE, 'Éphémère');
+    const task = api.addTask(ALICE, { title: 'Orpheline' });
+    api.attach(task, travail, gone);
+    await signInAs(page, api, ALICE, '/taches');
+    api.respondOnce('GET', LABELS, { status: 500 });
+    await page.getByRole('link', { name: 'Modifier la tâche Orpheline' }).click();
+    const group = page.getByRole('group', { name: 'Étiquettes (10 au plus)' });
+    await expect(group).toContainText("Les étiquettes n'ont pas pu être chargées.");
+    api.removeLabel(gone.id);
+    await group.getByRole('button', { name: 'Réessayer' }).click();
+    await expect(group.getByRole('checkbox', { name: 'Travail' })).toBeChecked();
+    await expect(page.getByRole('status').filter({ hasText: "Une étiquette n'existe plus" })).toHaveText("Une étiquette n'existe plus : elle a été retirée de la tâche.");
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page).toHaveURL('/taches');
+    expect(api.callsTo('PATCH', TASK_ONE)).toHaveLength(1);
+    expect(api.callsTo('PATCH', TASK_ONE)[0]?.body).toMatchObject({ labelIds: [travail.id] });
+    expect(task.labelIds).toEqual([travail.id]);
+  });
+
+  test('CA171 : étiquette supprimée pendant que le formulaire est ouvert, 422, liste relue, étiquette retirée, nouvel envoi réussi', async ({ page, api }) => {
+    const travail = api.addLabel(ALICE, 'Travail');
+    const gone = api.addLabel(ALICE, 'Éphémère');
+    const task = api.addTask(ALICE, { title: 'Ouverte' });
+    api.attach(task, travail, gone);
+    await signInAs(page, api, ALICE, `/taches/${task.id}`);
+    const group = page.getByRole('group', { name: 'Étiquettes (10 au plus)' });
+    await expect(group.getByRole('checkbox', { name: 'Éphémère' })).toBeChecked();
+    api.removeLabel(gone.id); // le formulaire ouvert l'envoie encore
+    const readsBefore = api.callsTo('GET', LABELS).length;
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: "Une étiquette n'existe plus" })).toBeVisible();
+    await expect(group.getByRole('checkbox', { name: 'Éphémère' })).toHaveCount(0);
+    await expect(group.getByRole('checkbox', { name: 'Travail' })).toBeChecked();
+    await expect(group.locator('#label-picker-error')).toHaveCount(0);
+    expect(api.callsTo('GET', LABELS).length).toBe(readsBefore + 1);
+    expect(api.callsTo('PATCH', TASK_ONE)).toHaveLength(1);
+    const first = api.callsTo('PATCH', TASK_ONE)[0]?.body as { labelIds: number[] };
+    expect([...first.labelIds].sort()).toEqual([travail.id, gone.id].sort());
+
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page).toHaveURL('/taches');
+    expect(api.callsTo('PATCH', TASK_ONE)).toHaveLength(2);
+    expect(api.callsTo('PATCH', TASK_ONE)[1]?.body).toMatchObject({ labelIds: [travail.id] });
+    expect(task.labelIds).toEqual([travail.id]);
+  });
+
+  test('CA171 : en création, l\'échec du chargement dit que la tâche sera créée sans étiquette ; en modification, que les étiquettes ne seront pas modifiées', async ({ page, api }) => {
+    api.addLabel(ALICE, 'Travail');
+    const task = api.addTask(ALICE, { title: 'Existante' });
+    await signInAs(page, api, ALICE, '/connexion');
+    api.rule('GET', LABELS, () => ({ status: 500 }));
+    await page.goto('/taches/nouvelle');
+    const group = page.getByRole('group', { name: 'Étiquettes (10 au plus)' });
+    await expect(group).toContainText('La tâche sera créée sans étiquette.');
+    await expect(group).not.toContainText('ne seront pas modifiées');
+    await page.goto(`/taches/${task.id}`);
+    await expect(group).toContainText('les étiquettes de la tâche ne seront pas modifiées');
+    await expect(group).not.toContainText('sera créée sans étiquette');
   });
 
   test('CA171 : pendant le chargement des étiquettes, le groupe annonce le chargement (aria-busy) et labelIds n\'est pas envoyé', async ({ page, api }) => {

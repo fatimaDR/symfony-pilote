@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createTask, updateTask } from '../api';
 import { navigate, PATHS } from '../router';
 import { getLastListPath } from '../session';
@@ -25,6 +25,8 @@ const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate', 'labelI
 const EMPTY_TITLE = 'Le titre ne doit pas être vide.';
 // Texte de TaskInput.php pour plus de 10 étiquettes : la demande n'est pas envoyée.
 const TOO_MANY_LABELS = 'Une tâche porte 10 étiquettes au plus.';
+// Étiquette supprimée ailleurs alors qu'elle était attachée ou cochée.
+const LABEL_GONE = "Une étiquette n'existe plus : elle a été retirée de la tâche.";
 const BAD_DATE = "L'échéance doit être une date réelle au format AAAA-MM-JJ.";
 
 interface TaskEditorProps {
@@ -47,10 +49,31 @@ export function TaskEditor({ task, onMissing, labels, onRetryLabels }: TaskEdito
   const [labelIds, setLabelIds] = useState<number[]>(task?.labels.map((label) => label.id) ?? []);
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
   const [attempt, setAttempt] = useState(0);
+  const [labelGone, setLabelGone] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const dateInput = useRef<HTMLInputElement>(null);
   const { busy, submit } = useSubmit();
   useFocusFirstError(form, attempt);
+
+  // Liste chargée (ouverture, « Réessayer » ou relecture après un 422) : une étiquette cochée mais absente de la liste
+  // n'existe plus. Elle est invisible dans le sélecteur et ferait refuser chaque envoi : on la retire et on le dit.
+  useEffect(() => {
+    if (labels.kind !== 'ready') {
+      return;
+    }
+    const existing = new Set(labels.data.map((label) => label.id));
+    const kept = labelIds.filter((id) => existing.has(id));
+    if (kept.length !== labelIds.length) {
+      setLabelIds(kept);
+      setLabelGone(true);
+      setErrors((current) => {
+        const { labelIds: _gone, ...fields } = current.fields;
+        return { ...current, fields };
+      });
+    }
+    // Seul un nouveau résultat de chargement déclenche le contrôle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labels]);
 
   function refuse(next: FormErrors) {
     setErrors(next);
@@ -69,7 +92,9 @@ export function TaskEditor({ task, onMissing, labels, onRetryLabels }: TaskEdito
         missing.dueDate = BAD_DATE;
       }
       const sendLabels = labels.kind === 'ready';
-      if (sendLabels && labelIds.length > LABEL_MAX_PER_TASK) {
+      // Le plafond ne compte que les étiquettes visibles dans la liste chargée.
+      const visible = labels.kind === 'ready' ? labelIds.filter((id) => labels.data.some((label) => label.id === id)) : labelIds;
+      if (sendLabels && visible.length > LABEL_MAX_PER_TASK) {
         missing.labelIds = TOO_MANY_LABELS;
       }
       if (Object.keys(missing).length > 0) {
@@ -93,6 +118,10 @@ export function TaskEditor({ task, onMissing, labels, onRetryLabels }: TaskEdito
         onMissing();
       } else if (result.kind !== 'aborted') {
         refuse(errorsFromFailure(result, FIELDS));
+        // 422 sur les étiquettes : la liste est relue, la règle ci-dessus retire celles qui n'existent plus.
+        if (result.kind === 'invalid' && result.violations.some((violation) => violation.propertyPath === 'labelIds')) {
+          onRetryLabels();
+        }
       }
     });
   }
@@ -160,7 +189,9 @@ export function TaskEditor({ task, onMissing, labels, onRetryLabels }: TaskEdito
           />
         )}
       </Field>
+      {labelGone && <Alert tone="info">{LABEL_GONE}</Alert>}
       <LabelPicker
+        mode={task === null ? 'create' : 'edit'}
         state={labels}
         selected={labelIds}
         onChange={setLabelIds}

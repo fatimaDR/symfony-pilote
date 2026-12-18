@@ -13,7 +13,9 @@ import { PATHS } from '../router';
 import { LABEL_MAX_PER_OWNER, type LabelSummary } from '../types';
 
 const FIELDS = ['name'] as const;
-const NOT_FOUND = 'Étiquette introuvable. La liste a été actualisée.';
+const NOT_FOUND = 'Étiquette introuvable.';
+// Ajouté seulement quand la relecture de la liste a réussi.
+const NOT_FOUND_REFRESHED = 'Étiquette introuvable. La liste a été actualisée.';
 
 function taskCountText(count: number): string {
   return `${count} ${plural(count, 'tâche', 'tâches')}`;
@@ -213,6 +215,7 @@ export function Labels() {
   const [focusRequest, setFocusRequest] = useState(0);
   const lifetime = useRef<AbortController | null>(null);
   const latestRead = useRef(0);
+  const isReady = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const { busy, submit } = useSubmit();
 
@@ -223,7 +226,10 @@ export function Labels() {
       return;
     }
     const sequence = ++latestRead.current;
-    if (!quiet) {
+    // Discrète seulement si l'écran affiche déjà une liste ; sinon un échec resterait sur « Chargement ».
+    const discreet = quiet && isReady.current;
+    if (!discreet) {
+      isReady.current = false;
       setState({ kind: 'loading' });
     }
     const result = await listLabels(signal);
@@ -231,8 +237,10 @@ export function Labels() {
       return;
     }
     if (result.kind === 'ok') {
+      isReady.current = true;
       setState({ kind: 'ready', data: result.data });
-    } else if (!quiet) {
+      setNotice((current) => (current === NOT_FOUND ? NOT_FOUND_REFRESHED : current));
+    } else if (!discreet) {
       setState({ kind: 'failed', failure: result });
     }
   }
