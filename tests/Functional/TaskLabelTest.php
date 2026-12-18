@@ -10,6 +10,7 @@ use App\Entity\Task;
 use App\Entity\User;
 use App\Exception\UnknownLabelException;
 use App\Repository\LabelRepository;
+use App\Repository\UserRepository;
 use App\Service\TaskManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
@@ -340,7 +341,7 @@ final class TaskLabelTest extends ApiTestCase
             }
         };
 
-        return [new TaskManager($em, $registry, $stub), $owner, $task];
+        return [new TaskManager($em, $registry, $stub, $container->get(UserRepository::class)), $owner, $task];
     }
 
     public function testLabelDeletedBetweenCheckAndWriteOnUpdateGivesUnknownLabelAndChangesNothing(): void
@@ -371,13 +372,109 @@ final class TaskLabelTest extends ApiTestCase
         }
     }
 
-    public function testCreateWithoutLabelIdsDoesNotTurnAForeignKeyViolationIntoUnknownLabel(): void
+    /** @return iterable<string, array{TaskInput}> */
+    public static function creationInputs(): iterable
+    {
+        yield 'sans labelIds' => [new TaskInput('Créée', null, 'a_faire', 'normale', null, null, false)];
+        yield 'avec labelIds' => [new TaskInput('Créée', null, 'a_faire', 'normale', null, [999], true)];
+    }
+
+    #[DataProvider('creationInputs')]
+    public function testCreateForAnAccountDeletedDuringTheRequestGivesAccountNoLongerExistsAndWritesNothing(TaskInput $input): void
     {
         [$manager, $owner] = $this->managerWithDeletedLabel();
         $this->connection()->executeStatement('DELETE FROM app_user WHERE id = ?', [$owner->getId()]);
 
-        $this->expectException(\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException::class);
-        $manager->create($owner, new TaskInput('Créée', null, 'a_faire', 'normale', null, null, false));
+        try {
+            $manager->create($owner, $input);
+            self::fail('AccountNoLongerExistsException attendue.');
+        } catch (\App\Exception\AccountNoLongerExistsException) {
+            self::assertSame(0, $this->taskTotal());
+        }
+    }
+
+    private function standard401(): array
+    {
+        $this->jsonRequest('GET', '/api/tasks', null, 'jeton-inconnu');
+        self::assertResponseStatusCodeSame(401);
+        $response = $this->client->getResponse();
+
+        return [$response->getContent(), $response->headers->get('WWW-Authenticate'), $response->headers->get('Cache-Control'), $response->headers->get('Content-Type')];
+    }
+
+    #[DataProvider('creationInputs')]
+    public function testHttpCreateForAnAccountDeletedDuringTheRequestGivesTheStandard401(TaskInput $input): void
+    {
+        $token = $this->createUserAndToken(self::ALICE);
+        $expected = $this->standard401();
+        $this->client->disableReboot();
+        $container = static::getContainer();
+
+        $users = new class($container->get(ManagerRegistry::class)) extends UserRepository {
+            public function lockForUpdate(int $id): bool
+            {
+                return false;
+            }
+        };
+        $container->set(TaskManager::class, new TaskManager(
+            $container->get(EntityManagerInterface::class),
+            $container->get(ManagerRegistry::class),
+            $container->get(LabelRepository::class),
+            $users,
+        ));
+
+        $body = ['title' => 'Créée'] + ($input->labelIdsProvided ? ['labelIds' => [$this->label(self::ALICE, 'Travail')]] : []);
+        $this->jsonRequest('POST', '/api/tasks', $body, $token);
+
+        self::assertResponseStatusCodeSame(401);
+        $response = $this->client->getResponse();
+        self::assertSame($expected, [$response->getContent(), $response->headers->get('WWW-Authenticate'), $response->headers->get('Cache-Control'), $response->headers->get('Content-Type')]);
+        self::assertSame(0, $this->taskTotal());
+    }
+
+    public function testHttpUpdateOfATaskDeletedDuringTheRequestGivesTheSame404AsAMissingTask(): void
+    {
+        $token = $this->createUserAndToken(self::ALICE);
+        $labelId = $this->label(self::ALICE, 'Travail');
+        $taskId = $this->task(self::ALICE, 'Disparue');
+        $this->jsonRequest('PATCH', '/api/tasks/999999', ['title' => 'X', 'labelIds' => [$labelId]], $token);
+        self::assertResponseStatusCodeSame(404);
+        $expected = (string) $this->client->getResponse()->getContent();
+        $expectedType = $this->client->getResponse()->headers->get('Content-Type');
+
+        // Conteneur neuf : le service ne doit pas avoir servi à la requête précédente.
+        $this->client->getKernel()->shutdown();
+        $this->client->getKernel()->boot();
+        $this->client->disableReboot();
+        $container = static::getContainer();
+        $connection = $this->connection();
+        $labels = new class($container->get(ManagerRegistry::class), $connection, $taskId) extends LabelRepository {
+            public function __construct(ManagerRegistry $registry, private readonly \Doctrine\DBAL\Connection $connection, private readonly int $taskId)
+            {
+                parent::__construct($registry);
+            }
+
+            /** La tâche disparaît entre la lecture du contrôleur et le verrou. */
+            public function findOwnedByIds(User $owner, array $ids): array
+            {
+                $found = parent::findOwnedByIds($owner, $ids);
+                $this->connection->executeStatement('DELETE FROM task WHERE id = ?', [$this->taskId]);
+
+                return $found;
+            }
+        };
+        $container->set(TaskManager::class, new TaskManager(
+            $container->get(EntityManagerInterface::class),
+            $container->get(ManagerRegistry::class),
+            $labels,
+            $container->get(UserRepository::class),
+        ));
+
+        $this->jsonRequest('PATCH', '/api/tasks/'.$taskId, ['title' => 'X', 'labelIds' => [$labelId]], $token);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame($expected, (string) $this->client->getResponse()->getContent());
+        self::assertSame($expectedType, $this->client->getResponse()->headers->get('Content-Type'));
     }
 
     public function testUpdateOfATaskDeletedDuringTheRequestIsNotFoundAndNotUnknownLabel(): void
@@ -601,6 +698,16 @@ final class TaskLabelTest extends ApiTestCase
         $five = array_slice($ids, 0, 5);
         $this->jsonRequest('GET', '/api/tasks?'.implode('&', array_map(static fn (int $i): string => 'label='.$i, [...$five, $five[0]])), null, $token);
         self::assertResponseStatusCodeSame(200);
+    }
+
+    public function testMoreThanFiftyRawLabelValuesAreRefusedAtOnceEvenIfMalformed(): void
+    {
+        $token = $this->createUserAndToken(self::ALICE);
+
+        $this->jsonRequest('GET', '/api/tasks?'.implode('&', array_fill(0, 51, 'label=abc')), null, $token);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['label'], $this->violationPaths());
+        self::assertSame('Le filtre accepte 5 étiquettes au plus.', $this->responseData()['violations'][0]['title']);
     }
 
     public function testOneForeignLabelAmongOwnOnesRefusesTheWholeFilter(): void

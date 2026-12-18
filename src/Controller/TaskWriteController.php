@@ -6,11 +6,13 @@ namespace App\Controller;
 
 use App\Dto\TaskView;
 use App\Entity\User;
+use App\Exception\AccountNoLongerExistsException;
 use App\Exception\TaskNoLongerExistsException;
 use App\Exception\UnknownLabelException;
 use App\Http\JsonBodyReader;
 use App\Http\ProblemResponse;
 use App\Repository\TaskRepository;
+use App\Security\AuthenticationFailureResponder;
 use App\Service\TaskInputReader;
 use App\Service\TaskManager;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -30,6 +32,7 @@ final readonly class TaskWriteController
         private JsonBodyReader $body,
         private ValidatorInterface $validator,
         private UrlGeneratorInterface $urls,
+        private AuthenticationFailureResponder $unauthenticated,
     ) {
     }
 
@@ -49,6 +52,9 @@ final readonly class TaskWriteController
 
         try {
             $task = $this->manager->create($user, $input);
+        } catch (AccountNoLongerExistsException) {
+            // Compte supprimé pendant la requête : même 401 que pour tout appelant non authentifié.
+            return $this->unauthenticated->start($request);
         } catch (UnknownLabelException) {
             return self::unknownLabel();
         }

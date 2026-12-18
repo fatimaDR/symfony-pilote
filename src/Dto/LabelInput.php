@@ -20,10 +20,17 @@ final readonly class LabelInput
             new Assert\NotNull(message: 'Le nom est obligatoire.'),
             new Assert\Type(type: 'string', message: 'Le nom doit être une chaîne de caractères.'),
             new Assert\Regex(
-                // Motif d'interdiction, sans ancre : `$` laisserait passer un saut de ligne final. Contrôles, séparateurs
-                // de ligne et caractères de format (\p{Cf}) sont refusés, sauf U+200D (liant des emoji composés)
-                // et U+E0020 à U+E007F (drapeaux régionaux).
-                pattern: '/[\p{Cc}\p{Zl}\p{Zp}]|(?![\x{200D}\x{E0020}-\x{E007F}])\p{Cf}/u',
+                // Motif d'interdiction, sans ancre : `$` laisserait passer un saut de ligne final. Sont refusés :
+                // contrôles, séparateurs de ligne et caractères de format (\p{Cf}) sauf U+200D et U+E0020 à U+E007F ;
+                // un U+200D qui n'est pas entre deux emoji (le précédent peut porter U+FE0F ou un teint) ;
+                // une étiquette U+E0020 à U+E007F qui ne suit ni U+1F3F4 ni une autre étiquette, ou qui n'est pas
+                // terminée par U+E007F. Seulement des assertions de longueur fixe : pas de retour arrière coûteux.
+                pattern: '/[\p{Cc}\p{Zl}\p{Zp}]'
+                    .'|(?![\x{200D}\x{E0020}-\x{E007F}])\p{Cf}'
+                    .'|(?<!\p{Extended_Pictographic})(?<!\p{Extended_Pictographic}[\x{FE0F}\x{1F3FB}-\x{1F3FF}])\x{200D}'
+                    .'|\x{200D}(?!\p{Extended_Pictographic})'
+                    .'|(?<![\x{1F3F4}\x{E0020}-\x{E007F}])[\x{E0020}-\x{E007F}]'
+                    .'|[\x{E0020}-\x{E007E}](?![\x{E0020}-\x{E007F}])/u',
                 match: false,
                 message: 'Le nom ne doit pas contenir de retour à la ligne, de tabulation ni de caractère de contrôle ou invisible.',
             ),

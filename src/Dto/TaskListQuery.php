@@ -20,6 +20,9 @@ final readonly class TaskListQuery
 
     public const MAX_LABELS = 5;
 
+    /** Valeurs brutes (doublons compris) examinées au plus ; au-delà, refus immédiat. */
+    private const MAX_RAW_LABELS = 50;
+
     private const LABEL_PATTERN = '/^[1-9][0-9]{0,9}$/D';
 
     public function __construct(
@@ -54,6 +57,12 @@ final readonly class TaskListQuery
         $unknown = static fn () => $context->buildViolation('Étiquette inconnue.')->atPath('label')->addViolation();
         if (!\is_array($this->label) || !array_is_list($this->label)) {
             $unknown();
+
+            return;
+        }
+        // Plafond brut avant tout parcours : au-delà, inutile de contrôler les valeurs une à une.
+        if (\count($this->label) > self::MAX_RAW_LABELS) {
+            $context->buildViolation('Le filtre accepte 5 étiquettes au plus.')->atPath('label')->addViolation();
 
             return;
         }

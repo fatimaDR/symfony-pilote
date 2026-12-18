@@ -10,9 +10,11 @@ use App\Entity\Task;
 use App\Entity\User;
 use App\Enum\TaskPriority;
 use App\Enum\TaskStatus;
+use App\Exception\AccountNoLongerExistsException;
 use App\Exception\TaskNoLongerExistsException;
 use App\Exception\UnknownLabelException;
 use App\Repository\LabelRepository;
+use App\Repository\UserRepository;
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -28,30 +30,47 @@ final readonly class TaskManager
         private EntityManagerInterface $em,
         private ManagerRegistry $registry,
         private LabelRepository $labels,
+        private UserRepository $users,
     ) {
     }
 
-    /** @throws UnknownLabelException avant toute écriture, ou si une étiquette disparaît pendant l'écriture */
+    /**
+     * Le verrou du propriétaire est la première instruction de la transaction : un compte supprimé
+     * pendant la requête donne la même erreur avec ou sans `labelIds`, jamais un 500 ni un faux 422.
+     * Les étiquettes sont vérifiées sous ce verrou, avant toute écriture.
+     *
+     * @throws AccountNoLongerExistsException
+     * @throws UnknownLabelException si une étiquette est inconnue, ou disparaît pendant l'écriture
+     */
     public function create(User $owner, TaskInput $input): Task
     {
         \assert(\is_string($input->title));
-        $labels = $this->resolveLabels($owner, $input);
-
         $task = new Task($owner, $input->title);
-        $this->apply($task, $input);
-        if (null !== $labels) {
-            $task->replaceLabels($labels);
-        }
 
         try {
-            $this->em->wrapInTransaction(function () use ($task): void {
+            $this->em->wrapInTransaction(function () use ($owner, $input, $task): void {
+                if (!$this->users->lockForUpdate((int) $owner->getId())) {
+                    throw new AccountNoLongerExistsException();
+                }
+
+                $labels = $this->resolveLabels($owner, $input);
+                $this->apply($task, $input);
+                if (null !== $labels) {
+                    $task->replaceLabels($labels);
+                }
+
                 $this->em->persist($task);
                 $this->em->flush();
             });
+        } catch (AccountNoLongerExistsException|UnknownLabelException $e) {
+            // L'EntityManager est fermé après l'exception : on le remplace.
+            $this->registry->resetManager();
+
+            throw $e;
         } catch (ForeignKeyConstraintViolationException $e) {
             // Étiquette supprimée entre la vérification et l'écriture : la transaction est annulée.
             // Sans `labelIds`, aucune étiquette n'est écrite : la violation a une autre cause, on la laisse remonter.
-            if (null === $labels) {
+            if (!$input->labelIdsProvided) {
                 throw $e;
             }
             $this->registry->resetManager();
