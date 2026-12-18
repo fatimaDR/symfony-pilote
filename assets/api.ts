@@ -303,6 +303,10 @@ export async function exportAccount(signal?: AbortSignal): Promise<ApiResult<voi
   if (result.kind !== 'ok') {
     return result;
   }
+  // Écran quitté ou déconnexion pendant la lecture : rien n'est proposé.
+  if (signal?.aborted === true) {
+    return { kind: 'aborted' };
+  }
   offerDownload(result.data);
   return { kind: 'ok', data: undefined };
 }

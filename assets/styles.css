@@ -199,7 +199,8 @@ textarea {
   border-color: var(--danger);
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
   color: #ffffff;
   background: var(--border);
   border-color: var(--border);

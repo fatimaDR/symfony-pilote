@@ -15,6 +15,7 @@ const UNSURE_DELETION = {
     'Service injoignable. Si la suppression a abouti, votre compte n\'existe plus : pour le vérifier, reconnectez-vous. Sinon, réessayez.',
 } as const;
 
+// aria-disabled et non disabled : le bouton garde le focus clavier pendant l'envoi.
 export function Account() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
@@ -70,12 +71,15 @@ export function Account() {
   }
 
   function handleExport() {
+    if (exporting.busy) {
+      return;
+    }
     setExportNotice(null);
     void exporting.submit(async (signal) => {
       const result = await exportAccount(signal);
       switch (result.kind) {
         case 'ok':
-          setExportNotice({ tone: 'info', text: 'Le fichier mes-donnees.json a été téléchargé.' });
+          setExportNotice({ tone: 'info', text: 'Le téléchargement de mes-donnees.json a commencé.' });
           break;
         case 'aborted':
         case 'session-expired':
@@ -94,7 +98,12 @@ export function Account() {
           Le fichier mes-donnees.json contient votre e-mail et toutes vos tâches (titre, description, statut, priorité,
           échéance). Le nombre de téléchargements est limité à 5 par heure.
         </p>
-        <button type="button" className="button" disabled={exporting.busy} onClick={handleExport}>
+        <button
+          type="button"
+          className="button"
+          aria-disabled={exporting.busy ? 'true' : undefined}
+          onClick={handleExport}
+        >
           {exporting.busy ? 'Téléchargement…' : 'Télécharger mes données'}
         </button>
         {exportNotice !== null && <Alert tone={exportNotice.tone}>{exportNotice.text}</Alert>}

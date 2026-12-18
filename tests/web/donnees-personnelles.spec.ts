@@ -141,9 +141,22 @@ test.describe('Écran de suppression du compte (CA105)', () => {
   });
 
   test('CA105 : le texte de l\'écran dit la même chose que la page sur les compteurs', async ({ page, api }) => {
-    await signInAs(page, api, ALICE, PRIVACY);
-    await expect(page.locator('main')).toContainText('Compteurs de limitation : supprimés au plus tard 24 heures après la fin de leur fenêtre');
-    await expect(page.locator('main')).toContainText('Aucune sauvegarde ni journal binaire n\'est tenu.');
+    const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
+    const sameFacts = [/24 heures/, /une fois la purge planifiée/, /sauvegarde/i, /journal binaire/];
+
+    await signInAs(page, api, ALICE, '/compte');
+    const screenSection = page.locator('main section', { has: page.getByRole('heading', { level: 2, name: 'Supprimer mon compte' }) });
+    await expect(screenSection).toHaveCount(1);
+    const screenText = normalize(await screenSection.innerText());
+
+    await page.goto(PRIVACY);
+    await expect(page.getByRole('heading', { level: 1, name: 'Données personnelles' })).toBeVisible();
+    const pageText = normalize(await page.locator('main').innerText());
+
+    for (const fact of sameFacts) {
+      expect(screenText, `écran Compte : ${fact}`).toMatch(fact);
+      expect(pageText, `page Données personnelles : ${fact}`).toMatch(fact);
+    }
   });
 });
 
@@ -168,7 +181,7 @@ test.describe('Rien de plus collecté (CA118, essai 8)', () => {
     await page.goto('/compte');
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Télécharger mes données' }).click()]);
     await download.path();
-    await expect(page.getByText('a été téléchargé')).toBeVisible();
+    await expect(page.getByText('a commencé')).toBeVisible();
 
     expect(await context.cookies()).toEqual([]);
     expect(await page.evaluate(() => document.cookie)).toBe('');

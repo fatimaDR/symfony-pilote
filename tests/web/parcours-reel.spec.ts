@@ -234,7 +234,7 @@ test.describe('Parcours réel (vraie API, base pilote_test)', () => {
     expect(exported).not.toContain(currentToken);
     expect(exported).not.toContain(PASSWORD);
     expect(exported).not.toMatch(/password|token/i);
-    await expect(page.getByText('Le fichier mes-donnees.json a été téléchargé.')).toBeVisible();
+    await expect(page.getByText('Le téléchargement de mes-donnees.json a commencé.')).toBeVisible();
 
     // Essai 8, CA118 : aucun cookie posé pendant tout le parcours
     expect(await page.context().cookies()).toEqual([]);

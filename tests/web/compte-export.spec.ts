@@ -83,7 +83,7 @@ test.describe('Export des données (CA95 à CA103)', () => {
       expect(url, 'jeton dans une adresse').not.toContain(token);
     }
     expect(await probe.blobsCreated()).toBe(1);
-    await expect(page.getByRole('status').or(page.getByRole('alert'))).toContainText('Le fichier mes-donnees.json a été téléchargé.');
+    await expect(page.getByRole('status').or(page.getByRole('alert'))).toContainText('Le téléchargement de mes-donnees.json a commencé.');
     expect(diagnostics.everything.join('\n')).not.toContain(token);
   });
 
@@ -117,7 +117,8 @@ test.describe('Export des données (CA95 à CA103)', () => {
     const button = page.getByRole('button', { name: EXPORT_BUTTON });
     await button.click();
     const busy = page.getByRole('button', { name: 'Téléchargement…' });
-    await expect(busy).toBeDisabled();
+    await expect(busy).toBeDisabled(); // aria-disabled="true" : le bouton reste focalisable
+    await expect(busy).toHaveAttribute('aria-disabled', 'true');
     await busy.click({ force: true }).catch(() => undefined); // un second clic ne doit rien envoyer
     await page.keyboard.press('Enter');
     expect(exportRequests(api)).toHaveLength(1);
@@ -164,7 +165,7 @@ test.describe('Export des données (CA95 à CA103)', () => {
     await page.waitForTimeout(500);
     expect(probe.downloads).toHaveLength(0);
     expect(await probe.blobsCreated()).toBe(0);
-    await expect(page.getByText('a été téléchargé')).toHaveCount(0);
+    await expect(page.getByText('a commencé')).toHaveCount(0);
     await expect(page.getByRole('button', { name: EXPORT_BUTTON })).toBeEnabled();
     expect(await storedSession(page)).not.toBeNull();
   });
@@ -187,9 +188,37 @@ test.describe('Export des données (CA95 à CA103)', () => {
     expect(exportRequests(api)).toHaveLength(1);
     expect(probe.downloads).toHaveLength(0);
     expect(await probe.blobsCreated()).toBe(0);
-    await expect(page.getByText('a été téléchargé')).toHaveCount(0);
+    await expect(page.getByText('a commencé')).toHaveCount(0);
     await expect(page.getByRole('button', { name: EXPORT_BUTTON })).toBeEnabled();
     expect(await storedSession(page)).not.toBeNull();
+  });
+
+  test('CA103 : écran quitté (déconnexion) pendant la lecture du corps, aucun téléchargement ni blob fabriqué', async ({ page, api }) => {
+    // La lecture du corps est retenue puis rend un fichier valide : seul le signal annulé doit empêcher le téléchargement.
+    await page.addInitScript(() => {
+      const read = Response.prototype.blob;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      Reflect.set(window, '__releaseBody', () => release());
+      Response.prototype.blob = function blob(this: Response) {
+        return this.url.endsWith('/api/account/export') ? gate.then(() => new Blob(['{}'])) : read.call(this);
+      };
+    });
+    await countBlobs(page);
+    const probe = await observe(page);
+    await signInAs(page, api, ALICE, '/compte');
+    await page.getByRole('button', { name: EXPORT_BUTTON }).click();
+    await expect(page.getByRole('button', { name: 'Téléchargement…' })).toBeVisible();
+    expect(exportRequests(api)).toHaveLength(1);
+    await page.getByRole('button', { name: 'Se déconnecter' }).click();
+    await expect(page).toHaveURL('/connexion');
+    await page.evaluate(() => Reflect.get(window, '__releaseBody')());
+    await page.waitForTimeout(500);
+    expect(probe.downloads).toHaveLength(0);
+    expect(await probe.blobsCreated()).toBe(0);
+    expect(await storedSession(page)).toBeNull();
   });
 
   test('CA103 : 500 sans détail technique, aucun fichier', async ({ page, api }) => {
@@ -232,7 +261,7 @@ test.describe('Export des données (CA95 à CA103)', () => {
     expect(csp, 'en-tête Content-Security-Policy de la page').not.toBe('');
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: EXPORT_BUTTON }).click()]);
     expect(await readDownload(download)).toBe(api.exports[0]);
-    await expect(page.getByText('Le fichier mes-donnees.json a été téléchargé.')).toBeVisible();
+    await expect(page.getByText('Le téléchargement de mes-donnees.json a commencé.')).toBeVisible();
     await page.waitForTimeout(1500); // le blob: est révoqué après une seconde : aucune erreur ne doit suivre
     expect(diagnostics.errors).toEqual([]);
     expect(diagnostics.everything.filter((line) => /Content Security Policy|Violation CSP/i.test(line))).toEqual([]);

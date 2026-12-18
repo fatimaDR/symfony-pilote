@@ -214,6 +214,26 @@ test.describe('Clavier (CA84)', () => {
     }
   });
 
+  test('CA84 : export au clavier, le focus reste sur le bouton pendant et après l\'envoi, une seule requête après deux Entrée', async ({ page, api }) => {
+    api.addTask(ALICE);
+    await signInAs(page, api, ALICE, '/compte');
+    const button = page.locator('section[aria-labelledby="export-title"] button');
+    const hold = api.hold('GET', /^\/api\/account\/export$/);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(api.callsTo('GET', /^\/api\/account\/export$/)).toHaveLength(1);
+
+    const download = page.waitForEvent('download');
+    hold.release();
+    await download;
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(api.callsTo('GET', /^\/api\/account\/export$/)).toHaveLength(1);
+  });
+
   test('CA84 : inscription, connexion, filtre, pagination, création, modification, suppression et déconnexion au clavier seul', async ({ page, api }) => {
     api.addTasks(ALICE, 22, (i) => ({ title: `Tâche ${i + 1}`, status: i < 3 ? 'en_cours' : 'a_faire' }));
 
