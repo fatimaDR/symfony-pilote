@@ -22,6 +22,15 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
+    # Limiteur de connexion : la fabrique de login_throttling utiliserait container.build_hash
+    # (non secret, présent dans le cache) pour hacher IP et e-mail ; on lui donne kernel.secret.
+    app.login_rate_limiter:
+        class: Symfony\Component\Security\Http\RateLimiter\DefaultLoginRateLimiter
+        arguments:
+            $globalFactory: '@limiter.login_global'
+            $localFactory: '@limiter.login_local'
+            $secret: '%kernel.secret%'
+
 when@test:
     services:
         # Journal de test lisible par LogPrivacyTest (ADR 005, CA119) : tout niveau, dans var/log/test.log.
