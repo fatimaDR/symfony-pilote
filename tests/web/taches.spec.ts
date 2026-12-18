@@ -126,7 +126,8 @@ test.describe('Liste (CA59 à CA64)', () => {
   test('CA64 : supprimer l\'unique tâche de la dernière page ramène à la page précédente', async ({ page, api }) => {
     mixed(api, 21);
     await signInAs(page, api, ALICE, '/taches?page=2');
-    await expect(listedTitles(page)).resolves.toEqual(['Tâche 1']);
+    // Attente explicite : la liste lue une seule fois pouvait être encore vide.
+    await expect(page.locator('li.task .task-title')).toHaveText(['Tâche 1']);
 
     const dialog = await openDelete(page, 'Tâche 1');
     await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
