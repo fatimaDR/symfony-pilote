@@ -54,36 +54,46 @@ jobs:
           coverage: none
           tools: composer:v2
 
-      - name: Installer les dépendances
+      # Backend d'abord (CA213). Chaque commande s'exécute dans backend/.
+      - name: Installer les dépendances du backend
+        working-directory: backend
         run: composer install --no-interaction --no-progress --prefer-dist
 
-      # Node 26.13.0 : version exacte. Le cache npm vient de l'option de setup-node (package-lock.json).
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.13.0'
-          cache: npm
-
-      # --ignore-scripts : aucun script d'installation des paquets n'est exécuté.
-      - name: Installer les paquets npm
-        run: npm ci --ignore-scripts
-
-      - name: Compiler l'interface
-        run: npm run build
-
-      - name: Vérifier la configuration
+      - name: Vérifier la configuration du backend
+        working-directory: backend
         run: |
-          php bin/console lint:yaml config compose.yaml .github
+          php bin/console lint:yaml config compose.yaml ../.github
           php bin/console lint:container
 
       # PHPUnit d'abord : il recrée le schéma de pilote_test, que le parcours réel utilise ensuite.
       # Ne jamais lancer les deux en parallèle.
-      - name: Lancer les tests
+      - name: Lancer les tests du backend
+        working-directory: backend
         run: php bin/phpunit
 
       - name: Vérifier le schéma de la base
+        working-directory: backend
         run: php bin/console doctrine:schema:validate --env=test
 
-      # Types des tests, puis Playwright avec Google Chrome préinstallé sur ubuntu-latest (aucun navigateur téléchargé).
-      # Le serveur de test hérite de APP_SECRET et DATABASE_URL du job. Aucun artefact conservé : le dépôt est public.
+      # Frontend ensuite. Node 26.13.0 : version exacte. Le cache npm se fonde sur frontend/package-lock.json.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # --ignore-scripts : aucun script d'installation des paquets n'est exécuté.
+      - name: Installer les paquets npm
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Compiler l'interface
+        working-directory: frontend
+        run: npm run build
+
+      # Playwright utilise Google Chrome préinstallé sur ubuntu-latest (aucun navigateur téléchargé).
+      # Il lance lui-même l'API de test (php du PATH, cwd ../backend, port 8001) et l'aperçu (port 4173) :
+      # leur environnement hérite de celui du job (APP_SECRET, DATABASE_URL). Aucun artefact conservé : le dépôt est public.
       - name: Lancer les tests web
+        working-directory: frontend
         run: npm run test:web

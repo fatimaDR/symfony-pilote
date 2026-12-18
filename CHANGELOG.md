@@ -4,8 +4,14 @@
 
 ### Ajouté
 
+- Séparation en deux applications : `backend/` (API Symfony) et `frontend/` (interface React et TypeScript, Vite). Chacune a ses dépendances, son build, ses tests et son README. Elles communiquent par l'API (spécification 007, ADR 007).
+- CORS avec `nelmio/cors-bundle` : une seule origine autorisée, réglée par `CORS_ALLOW_ORIGIN` (défaut de développement `http://127.0.0.1:5173`). Fermé par défaut ; seul `Retry-After` est exposé au navigateur.
+- Adresse de l'API configurable dans le frontend, par `VITE_API_URL` (défaut `http://127.0.0.1:8000`, modèle `frontend/.env.example`). Une valeur vide ou invalide arrête la compilation et le lancement, avec un message qui nomme le réglage.
+- Écran « Page introuvable » pour les adresses inconnues de l'interface.
+- README racine, `backend/README.md` et `frontend/README.md`.
+- Tests de configuration du frontend (`frontend/tests/web/configuration.spec.ts`), tests sans API (`npm run test:web:simule`), tests CORS (`backend/tests/Functional/CorsTest.php`) et tests de `AllowedOriginEnvVarProcessor`.
 - Interface web en React et TypeScript, compilée par Vite (ADR 004) : inscription, connexion, liste des tâches avec filtre et pages, création, modification, suppression avec confirmation, déconnexion, suppression du compte. Écrans : `/`, `/inscription`, `/connexion`, `/taches`, `/taches/nouvelle`, `/taches/{id}`, `/compte`. La connexion reste active au rechargement dans le même onglet, une heure au plus.
-- Page de l'interface servie par Symfony (`WebAppController`) aux adresses listées ci-dessus, sur le même serveur que l'API ; une autre adresse répond 404.
+- Page de l'interface servie par Symfony (`WebAppController`) aux adresses listées ci-dessus, sur le même serveur que l'API. Retirée par la séparation (voir « Modifié »).
 - Tests web Playwright (`npm run test:web`), dans Chrome installé, avec un parcours sur la vraie API et la base `pilote_test`.
 - Audit des paquets npm (`npm audit`) dans le workflow `securite.yml`.
 - Inscription : `POST /api/register` (CA1 à CA3).
@@ -37,6 +43,14 @@
 
 ### Modifié
 
+- Séparation des dossiers : le code PHP est dans `backend/`, l'interface dans `frontend/`. Les fichiers sont déplacés par `git mv`, sans modification de contenu, pour garder leur historique.
+- Symfony ne sert plus de page HTML : `WebAppController` est retiré. Les adresses `/`, `/inscription`, `/connexion`, `/taches`, `/taches/nouvelle`, `/taches/{id}`, `/compte`, `/etiquettes` et `/donnees-personnelles` répondent `404` côté API.
+- Les en-têtes de sécurité de la page sont posés par les serveurs Vite (développement et aperçu), et non plus par Symfony. En développement, seul `style-src` reçoit `'unsafe-inline'`.
+- Le build de l'interface est écrit dans `frontend/dist/` au lieu de `public/build/`. `backend/public/` ne contient que `index.php`.
+- Une adresse inconnue de l'interface affiche l'écran « Page introuvable », avec un statut HTTP `200` et non plus `404` (question 4 de la spécification 007).
+- Après la bascule, il faut se reconnecter une fois : le `sessionStorage` est propre à l'adresse (`127.0.0.1:5173` au lieu de `127.0.0.1:8000`). Aucune donnée n'est touchée.
+- Playwright : les tests passent dans `frontend/`. Le parcours réel lance l'API de test sur le port 8001 et l'aperçu sur le port 4173, avec de vrais appels entre deux origines. Les autres tests gardent l'API simulée.
+- Intégration continue : le job `tests` lance les commandes du backend dans `backend/`, puis celles du frontend dans `frontend/`. Son nom ne change pas.
 - Le job CI `tests` installe Node 26.13.0, lance `npm ci --ignore-scripts`, `npm run build`, puis `npm run test:web` après PHPUnit. Le nom du job ne change pas.
 - Journal binaire MySQL désactivé (`--disable-log-bin` dans `compose.yaml`). Sur un volume existant, les anciens fichiers `binlog.*` se vident avant le redémarrage (procédure dans le README).
 - Compteurs d'inscription : clé d'après une empreinte HMAC de l'adresse IP, avec `APP_SECRET` d'au moins 32 octets. Changer `APP_SECRET` remet ces compteurs à zéro.
@@ -46,7 +60,8 @@
 
 ### Sécurité
 
-- La page de l'interface envoie une politique CSP restrictive, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store`.
+- CORS de l'API : une seule origine exacte (`http://127.0.0.1:5173` par défaut). `*`, `localhost` à la place de `127.0.0.1`, une origine mal formée ou une valeur absente ferment le CORS. Pas d'identifiants, pas de cookie.
+- La page de l'interface, servie par le serveur Vite (développement et aperçu), envoie une politique CSP restrictive, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store`. Dans l'aperçu, `connect-src` se limite à l'API configurée.
 - Un jeton n'est jamais stocké en clair : seule son empreinte SHA-256 est en base.
 - Les échecs d'authentification donnent la même réponse 401, quelle qu'en soit la cause (compte inconnu, mauvais mot de passe, jeton absent, inconnu ou expiré).
 - Les réponses de connexion et de jeton portent `Cache-Control: no-store`.
