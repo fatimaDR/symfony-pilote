@@ -1,6 +1,6 @@
 # 006 - Étiquettes
 
-Statut : proposée, en attente de validation par la cliente. Les réponses aux questions de la section 5 ne sont pas encore données.
+Statut : validée par la cliente le 2026-12-18, avec toutes les recommandations de la section 5.
 
 La numérotation continue après la spécification 005 (dernière story S23, dernier critère CA130).
 
