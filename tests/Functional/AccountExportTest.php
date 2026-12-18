@@ -68,7 +68,7 @@ final class AccountExportTest extends ApiTestCase
         $sorted = $ids;
         rsort($sorted);
         self::assertSame($sorted, $ids);
-        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate'], array_keys($data['tasks'][0]));
+        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate', 'labels'], array_keys($data['tasks'][0]));
         self::assertNotFalse(\DateTimeImmutable::createFromFormat(\DATE_ATOM, $data['exportedAt']));
 
         $raw = (string) $this->client->getResponse()->getContent();

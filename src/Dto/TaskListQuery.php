@@ -6,6 +6,7 @@ namespace App\Dto;
 
 use App\Enum\TaskStatus;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
  * Paramètres de GET /api/tasks. Valeurs `mixed` : la requête peut apporter un
@@ -16,6 +17,10 @@ final readonly class TaskListQuery
 {
     /** Au plus 9 chiffres : le décalage SQL (page - 1) * 20 reste très loin du dépassement d'entier. */
     private const PAGE_PATTERN = '/^[1-9][0-9]{0,8}$/D';
+
+    public const MAX_LABELS = 5;
+
+    private const LABEL_PATTERN = '/^[1-9][0-9]{0,9}$/D';
 
     public function __construct(
         #[Assert\Sequentially([
@@ -33,13 +38,55 @@ final readonly class TaskListQuery
             ),
         ])]
         public mixed $status = null,
+        /** null (absent) ou liste des valeurs brutes de `label` ; tout le reste est invalide. */
+        public mixed $label = null,
     ) {
+    }
+
+    #[Assert\Callback]
+    public function validateLabel(ExecutionContextInterface $context): void
+    {
+        if (null === $this->label) {
+            return;
+        }
+
+        // Même message pour une valeur vide, non numérique ou mal formée (CA161) ; la propriété est vérifiée ensuite.
+        $unknown = static fn () => $context->buildViolation('Étiquette inconnue.')->atPath('label')->addViolation();
+        if (!\is_array($this->label) || !array_is_list($this->label)) {
+            $unknown();
+
+            return;
+        }
+        foreach ($this->label as $value) {
+            if (!\is_string($value) || 1 !== preg_match(self::LABEL_PATTERN, $value)) {
+                $unknown();
+
+                return;
+            }
+        }
+        if (\count(array_unique($this->label)) > self::MAX_LABELS) {
+            $context->buildViolation('Le filtre accepte 5 étiquettes au plus.')->atPath('label')->addViolation();
+        }
     }
 
     /** À n'appeler qu'après validation. */
     public function pageNumber(): int
     {
         return \is_string($this->page) ? (int) $this->page : 1;
+    }
+
+    /**
+     * Identifiants distincts, dans l'ordre reçu (CA158). À n'appeler qu'après validation.
+     *
+     * @return list<int>
+     */
+    public function labelIds(): array
+    {
+        if (!\is_array($this->label)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map(static fn (mixed $v): int => (int) $v, $this->label)));
     }
 
     /** À n'appeler qu'après validation. */

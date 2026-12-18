@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Dto;
 
+use App\Entity\Task;
 use App\Enum\TaskPriority;
 use App\Enum\TaskStatus;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
  * Entrée de création et de modification d'une tâche. Champs `mixed` contrôlés par
@@ -59,6 +61,48 @@ final readonly class TaskInput
             new Assert\Date(message: 'L\'échéance doit être une date réelle au format AAAA-MM-JJ.'),
         ])]
         public mixed $dueDate = null,
+        /** Contrôlé par validateLabelIds(), seulement si $labelIdsProvided : absent = étiquettes inchangées. */
+        public mixed $labelIds = null,
+        public bool $labelIdsProvided = false,
     ) {
+    }
+
+    #[Assert\Callback]
+    public function validateLabelIds(ExecutionContextInterface $context): void
+    {
+        if (!$this->labelIdsProvided) {
+            return;
+        }
+
+        $ids = $this->labelIds;
+        if (!\is_array($ids) || !array_is_list($ids)) {
+            $context->buildViolation('Les étiquettes doivent être une liste d\'identifiants.')->atPath('labelIds')->addViolation();
+
+            return;
+        }
+        foreach ($ids as $id) {
+            if (!\is_int($id) || $id < 1) {
+                $context->buildViolation('Chaque identifiant d\'étiquette doit être un entier positif.')->atPath('labelIds')->addViolation();
+
+                return;
+            }
+        }
+        if (\count(array_unique($ids)) > Task::MAX_LABELS) {
+            $context->buildViolation('Une tâche porte 10 étiquettes au plus.')->atPath('labelIds')->addViolation();
+        }
+    }
+
+    /**
+     * Identifiants distincts, dans l'ordre reçu (CA151). À n'appeler qu'après validation.
+     *
+     * @return list<int>
+     */
+    public function distinctLabelIds(): array
+    {
+        if (!$this->labelIdsProvided || !\is_array($this->labelIds)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter($this->labelIds, \is_int(...))));
     }
 }

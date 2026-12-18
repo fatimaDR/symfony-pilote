@@ -57,7 +57,7 @@ final class TaskWriteTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(201);
         $data = $this->responseData();
-        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate'], array_keys($data));
+        self::assertSame(['id', 'title', 'description', 'status', 'priority', 'dueDate', 'labels'], array_keys($data));
         self::assertSame(['Acheter du pain', null, 'a_faire', 'normale', null], [$data['title'], $data['description'], $data['status'], $data['priority'], $data['dueDate']]);
         $row = $this->row($data['id']);
         self::assertIsArray($row);
@@ -274,7 +274,7 @@ final class TaskWriteTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame(
-            ['id' => $id, 'title' => 'Titre initial', 'description' => 'Description initiale', 'status' => 'terminee', 'priority' => 'haute', 'dueDate' => '2030-06-15'],
+            ['id' => $id, 'title' => 'Titre initial', 'description' => 'Description initiale', 'status' => 'terminee', 'priority' => 'haute', 'dueDate' => '2030-06-15', 'labels' => []],
             $this->responseData(),
         );
         $row = $this->row($id);
@@ -293,7 +293,7 @@ final class TaskWriteTest extends ApiTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame(
-            ['id' => $id, 'title' => 'Nouveau', 'description' => null, 'status' => 'en_cours', 'priority' => 'basse', 'dueDate' => null],
+            ['id' => $id, 'title' => 'Nouveau', 'description' => null, 'status' => 'en_cours', 'priority' => 'basse', 'dueDate' => null, 'labels' => []],
             $this->responseData(),
         );
         $row = $this->row($id);
