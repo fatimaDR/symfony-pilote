@@ -28,6 +28,9 @@ export function Header({ signedIn, route }: { signedIn: boolean; route: Route })
             <Link to={PATHS.tasks} aria-current={current(isTasksRoute(route))}>
               Liste
             </Link>
+            <Link to={PATHS.labels} aria-current={current(route.name === 'labels')}>
+              Étiquettes
+            </Link>
             <Link to={PATHS.account} aria-current={current(route.name === 'account')}>
               Mon compte
             </Link>

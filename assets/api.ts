@@ -5,6 +5,8 @@ import { blockRequestedPath, clearSession, expireSession, getSession, saveSessio
 import {
   TASK_PRIORITIES,
   toStatus,
+  type Label,
+  type LabelSummary,
   type Task,
   type TaskInput,
   type TaskPage,
@@ -58,9 +60,30 @@ async function readNothing(): Promise<void> {
   // 204 : pas de corps à lire
 }
 
+function toLabel(value: unknown): Label {
+  if (isRecord(value) && typeof value.id === 'number' && typeof value.name === 'string') {
+    return { id: value.id, name: value.name };
+  }
+  return invalidResponse();
+}
+
+function toLabelSummary(value: unknown): LabelSummary {
+  if (isRecord(value) && typeof value.id === 'number' && typeof value.name === 'string' && typeof value.taskCount === 'number') {
+    return { id: value.id, name: value.name, taskCount: value.taskCount };
+  }
+  return invalidResponse();
+}
+
+function toLabelList(value: unknown): LabelSummary[] {
+  if (isRecord(value) && Array.isArray(value.items)) {
+    return value.items.map(toLabelSummary);
+  }
+  return invalidResponse();
+}
+
 function toTask(value: unknown): Task {
   if (isRecord(value)) {
-    const { id, title, description, status, priority, dueDate } = value;
+    const { id, title, description, status, priority, dueDate, labels } = value;
     const knownStatus = toStatus(status);
     const knownPriority = TASK_PRIORITIES.find((p) => p === priority);
     if (
@@ -69,9 +92,18 @@ function toTask(value: unknown): Task {
       (description === null || typeof description === 'string') &&
       knownStatus !== null &&
       knownPriority !== undefined &&
-      (dueDate === null || typeof dueDate === 'string')
+      (dueDate === null || typeof dueDate === 'string') &&
+      Array.isArray(labels)
     ) {
-      return { id, title, description, status: knownStatus, priority: knownPriority, dueDate };
+      return {
+        id,
+        title,
+        description,
+        status: knownStatus,
+        priority: knownPriority,
+        dueDate,
+        labels: labels.map(toLabel),
+      };
     }
   }
   return invalidResponse();
@@ -145,6 +177,8 @@ async function interpret<T>(
       return { kind: 'forbidden' };
     case 404:
       return { kind: 'not-found' };
+    // 409 (doublon, maximum atteint) : même forme que 422, avec une violation sur `name`.
+    case 409:
     case 422:
       return { kind: 'invalid', violations: toViolations(await readJson(response)) };
     case 429:
@@ -236,12 +270,16 @@ export function logout(): void {
 }
 
 export function listTasks(
-  filter: { status: TaskStatus | null; page: number },
+  filter: { status: TaskStatus | null; page: number; labels?: readonly number[] },
   signal?: AbortSignal,
 ): Promise<ApiResult<TaskPage>> {
   const params = new URLSearchParams({ page: String(filter.page) });
   if (filter.status !== null) {
     params.set('status', filter.status);
+  }
+  // Paramètre répété (label=1&label=2), jamais label[] : l'API le refuse.
+  for (const id of filter.labels ?? []) {
+    params.append('label', String(id));
   }
   return authed(
     { method: 'GET', path: `/api/tasks?${params.toString()}`, signal },
@@ -273,6 +311,29 @@ export function updateTask(
 
 export function deleteTask(id: number, signal?: AbortSignal): Promise<ApiResult<void>> {
   return authed({ method: 'DELETE', path: `/api/tasks/${id}`, signal }, readNothing);
+}
+
+export function listLabels(signal?: AbortSignal): Promise<ApiResult<LabelSummary[]>> {
+  return authed({ method: 'GET', path: '/api/labels', signal }, async (response) =>
+    toLabelList(await readJson(response)),
+  );
+}
+
+/** 409 (doublon ou maximum de 50) et 422 : `invalid`, avec une violation sur `name`. */
+export function createLabel(name: string, signal?: AbortSignal): Promise<ApiResult<LabelSummary>> {
+  return authed({ method: 'POST', path: '/api/labels', body: { name }, signal }, async (response) =>
+    toLabelSummary(await readJson(response)),
+  );
+}
+
+export function renameLabel(id: number, name: string, signal?: AbortSignal): Promise<ApiResult<LabelSummary>> {
+  return authed({ method: 'PATCH', path: '/api/labels/' + id, body: { name }, signal }, async (response) =>
+    toLabelSummary(await readJson(response)),
+  );
+}
+
+export function deleteLabel(id: number, signal?: AbortSignal): Promise<ApiResult<void>> {
+  return authed({ method: 'DELETE', path: '/api/labels/' + id, signal }, readNothing);
 }
 
 const EXPORT_FILE_NAME = 'mes-donnees.json';

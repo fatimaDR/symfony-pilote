@@ -4,6 +4,7 @@ import { Header } from './components/Header';
 import { NotFound } from './components/NotFound';
 import { Account } from './pages/Account';
 import { Home } from './pages/Home';
+import { Labels } from './pages/Labels';
 import { Login } from './pages/Login';
 import { PersonalData } from './pages/PersonalData';
 import { Register } from './pages/Register';
@@ -20,7 +21,7 @@ import {
 } from './session';
 
 function isProtected(route: Route): boolean {
-  return route.name === 'tasks' || route.name === 'new-task' || route.name === 'task' || route.name === 'missing-task' || route.name === 'account';
+  return route.name === 'tasks' || route.name === 'new-task' || route.name === 'task' || route.name === 'missing-task' || route.name === 'account' || route.name === 'labels';
 }
 
 function isGuestOnly(route: Route): boolean {
@@ -39,6 +40,8 @@ function screenFor(route: Route, signedIn: boolean): ReactNode {
       return <Account />;
     case 'privacy':
       return <PersonalData />;
+    case 'labels':
+      return <Labels />;
     case 'tasks':
       return <TaskList status={route.status} page={route.page} />;
     case 'new-task':
