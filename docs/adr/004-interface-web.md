@@ -4,6 +4,8 @@
 
 Accepté par la cliente le 2026-12-17, avec les paquets de la section 3 et trois limites de la section 5 (onglet dupliqué, déconnexion sans réseau, coupure pendant une création).
 
+Remplacé en partie le 2026-12-18 par l'ADR [007](007-separation-front-back.md) (séparation du frontend et du backend) : les passages « Qui sert quoi », « Build non versionné », les en-têtes de la page (section « Session ») et la ligne PHPUnit « Routes de la page » du tableau des tests ne s'appliquent plus. Le reste (écrans, session, messages, accessibilité) reste valable.
+
 ## 2. Contexte
 
 Spécification : [004-interface-web.md](../specs/004-interface-web.md) (CA50 à CA85). Les ADR [001](001-api-gestion-taches.md) à [003](003-suppression-compte.md) restent en vigueur : jeton opaque d'une heure dans l'en-tête `Authorization`, erreurs en `application/problem+json`. Le dépôt est public, le PC a 7,8 Go de RAM, le serveur est `php -S 127.0.0.1:8000 -t public`. Il n'y a ni Twig ni fichier web (`public/` ne contient que `index.php`). **L'API, `security.yaml` et la base ne changent pas.**
